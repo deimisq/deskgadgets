@@ -23,7 +23,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::Dialogs::*;
 use windows::Win32::UI::HiDpi::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE, VK_MENU};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -56,6 +56,14 @@ const CMD_OPEN_FOLDER: u32 = 18;
 const CMD_OPEN_MANAGER: u32 = 19;
 const CMD_RESET: u32 = 20;
 const CMD_ABOUT: u32 = 21;
+const CMD_ARRANGE: u32 = 22;
+const CMD_LOCK_ALL: u32 = 23;
+const CMD_SNAP: u32 = 24;
+const CMD_LOCK: u32 = 25;
+const CMD_GAP: u32 = 5000; // + gap in DIPs
+const GAPS: [i32; 4] = [8, 12, 16, 24];
+const MIN_WIDTH: f32 = 160.0;
+const MAX_WIDTH: f32 = 900.0;
 const CMD_TOGGLE: u32 = 1000;
 const CMD_UNINSTALL: u32 = 2000;
 const CMD_GALLERY: u32 = 3000;
@@ -72,7 +80,16 @@ struct Config {
     seeded: bool,
     #[serde(default)]
     gadgets: BTreeMap<String, GadgetCfg>,
+    #[serde(default)]
+    lock_all: bool,
+    /// Snap to other gadgets and screen edges while dragging/resizing.
+    #[serde(default = "yes")]
+    snap: bool,
+    /// Space between docked gadgets and from screen edges, in DIPs.
+    #[serde(default = "default_gap")]
+    gap: i32,
 }
+fn default_gap() -> i32 { 12 }
 
 #[derive(Serialize, Deserialize, Clone)]
 struct GadgetCfg {
@@ -83,10 +100,17 @@ struct GadgetCfg {
     monitor: Option<String>,
     x: Option<i32>,
     y: Option<i32>,
+    #[serde(default)]
+    locked: bool,
+    /// User-chosen width / minimum height in DIPs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    width: Option<f32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    height: Option<f32>,
 }
 fn yes() -> bool { true }
 impl Default for GadgetCfg {
-    fn default() -> Self { GadgetCfg { enabled: true, topmost: true, monitor: None, x: None, y: None } }
+    fn default() -> Self { GadgetCfg { enabled: true, topmost: true, monitor: None, x: None, y: None, locked: false, width: None, height: None } }
 }
 
 fn data_dir() -> PathBuf {
@@ -107,7 +131,7 @@ impl Config {
     fn load() -> Self {
         std::fs::read(data_dir().join("config.json")).ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Config { registry_url: None, seeded: false, gadgets: BTreeMap::new() })
+            .unwrap_or(Config { registry_url: None, seeded: false, gadgets: BTreeMap::new(), lock_all: false, snap: true, gap: default_gap() })
     }
     fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
@@ -117,6 +141,7 @@ impl Config {
         // v0.1 saved the placeholder OWNER url: ignore it
         self.registry_url.clone().filter(|u| !u.contains("/OWNER/")).unwrap_or(DEFAULT_REGISTRY.into())
     }
+    fn locked(&self, id: &str) -> bool { self.lock_all || self.gadgets.get(id).is_some_and(|g| g.locked) }
     fn g(&mut self, id: &str) -> &mut GadgetCfg { self.gadgets.entry(id.to_string()).or_default() }
 }
 
@@ -288,12 +313,151 @@ fn reload(a: &mut App) {
         let topmost = a.cfg.gadgets.get(&m.id).is_none_or(|g| g.topmost);
         let ex = WS_EX_LAYERED | WS_EX_TOOLWINDOW | if topmost { WS_EX_TOPMOST } else { Default::default() };
         let Ok(hwnd) = (unsafe {
-            CreateWindowExW(ex, w!("DeskGadget"), &HSTRING::from(&m.name), WS_POPUP, 0, 0, 1, 1, None, None, None, None)
+            CreateWindowExW(ex, w!("DeskGadget"), &HSTRING::from(&m.name), WS_POPUP | WS_THICKFRAME, 0, 0, 1, 1, None, None, None, None)
         }) else { continue };
-        unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, if topmost { 0 } else { 1 }) };
         a.wins.push(Win { hwnd, id: m.id.clone(), width: m.width, ui: Value::Null, placed: false, surf: Default::default() });
     }
     let _ = a.tx.send(engine::Cmd::Load(enabled.iter().map(|i| i.path.clone()).collect()));
+    apply_flags(a);
+}
+
+// Per-window flags in GWLP_USERDATA, readable without borrowing the app state
+// (needed in WM_NCHITTEST / WM_WINDOWPOSCHANGING, which can arrive re-entrantly).
+const FLAG_BOTTOM: isize = 1;
+const FLAG_LOCKED: isize = 2;
+
+fn apply_flags(a: &App) {
+    for w in &a.wins {
+        let g = a.cfg.gadgets.get(&w.id).cloned().unwrap_or_default();
+        let f = if g.topmost { 0 } else { FLAG_BOTTOM } | if a.cfg.locked(&w.id) { FLAG_LOCKED } else { 0 };
+        unsafe { SetWindowLongPtrW(w.hwnd, GWLP_USERDATA, f) };
+    }
+}
+
+fn scale_of(h: HWND) -> f32 { unsafe { GetDpiForWindow(h) }.max(96) as f32 / 96.0 }
+
+/// Edges the dragged/resized gadget can dock to: other gadgets and the work area, at `gap`.
+struct Snap { others: Vec<RECT>, work: RECT, gap: i32, th: i32 }
+
+fn snap_info(a: &App, h: HWND, r: &RECT) -> Option<Snap> {
+    if !a.cfg.snap || unsafe { GetKeyState(VK_MENU.0 as i32) } < 0 {
+        return None; // Alt held: move freely
+    }
+    let s = scale_of(h);
+    let work = mon_info(unsafe { MonitorFromRect(r, MONITOR_DEFAULTTONEAREST) })?.work;
+    let others = a.wins.iter()
+        .filter(|w| w.hwnd != h && w.placed && unsafe { IsWindowVisible(w.hwnd) }.as_bool())
+        .map(|w| rect(w.hwnd)).collect();
+    Some(Snap { others, work, gap: (a.cfg.gap as f32 * s).round() as i32, th: (16.0 * s) as i32 })
+}
+
+fn nearest(v: i32, cands: &[i32], th: i32) -> Option<i32> {
+    cands.iter().copied().filter(|c| (c - v).abs() <= th).min_by_key(|c| (c - v).abs())
+}
+
+fn overlaps(a0: i32, a1: i32, b0: i32, b1: i32, th: i32) -> bool { a0 < b1 + th && a1 > b0 - th }
+
+/// WM_MOVING: dock next to other gadgets (at `gap`), align with their edges, keep `gap` from screen edges.
+fn snap_move(a: &App, h: HWND, r: &mut RECT) {
+    if let Some(s) = snap_info(a, h, r) {
+        snap_rect(r, &s);
+    }
+}
+
+fn snap_rect(r: &mut RECT, s: &Snap) {
+    let (w, ht) = (r.right - r.left, r.bottom - r.top);
+    let mut xs = vec![s.work.left + s.gap, s.work.right - s.gap - w];
+    let mut ys = vec![s.work.top + s.gap, s.work.bottom - s.gap - ht];
+    for o in &s.others {
+        if overlaps(r.top, r.bottom, o.top, o.bottom, s.th) {
+            xs.extend([o.right + s.gap, o.left - s.gap - w]);
+        }
+        if overlaps(r.left, r.right, o.left, o.right, s.th) {
+            ys.extend([o.bottom + s.gap, o.top - s.gap - ht]);
+        }
+        xs.extend([o.left, o.right - w]);
+        ys.extend([o.top, o.bottom - ht]);
+    }
+    if let Some(x) = nearest(r.left, &xs, s.th) {
+        (r.left, r.right) = (x, x + w);
+    }
+    if let Some(y) = nearest(r.top, &ys, s.th) {
+        (r.top, r.bottom) = (y, y + ht);
+    }
+}
+
+/// WM_SIZING: snap the moving edges, store the new size and redraw at it.
+fn on_sizing(a: &mut App, h: HWND, edge: u32, r: &mut RECT) {
+    let Some(i) = a.wins.iter().position(|w| w.hwnd == h) else { return };
+    let (left, right, bottom) = (matches!(edge, WMSZ_LEFT | WMSZ_BOTTOMLEFT), matches!(edge, WMSZ_RIGHT | WMSZ_BOTTOMRIGHT), matches!(edge, WMSZ_BOTTOM | WMSZ_BOTTOMLEFT | WMSZ_BOTTOMRIGHT));
+    if let Some(s) = snap_info(a, h, r) {
+        let r0 = *r; // compare against the rect before snapping
+        let near_v = |o: &RECT| overlaps(r0.top, r0.bottom, o.top, o.bottom, s.th);
+        let near_h = |o: &RECT| overlaps(r0.left, r0.right, o.left, o.right, s.th);
+        if left {
+            let mut c = vec![s.work.left + s.gap];
+            s.others.iter().for_each(|o| { c.push(o.left); if near_v(o) { c.push(o.right + s.gap) } });
+            if let Some(v) = nearest(r.left, &c, s.th) { r.left = v }
+        }
+        if right {
+            let mut c = vec![s.work.right - s.gap];
+            s.others.iter().for_each(|o| { c.push(o.right); if near_v(o) { c.push(o.left - s.gap) } });
+            if let Some(v) = nearest(r.right, &c, s.th) { r.right = v }
+        }
+        if bottom {
+            let mut c = vec![s.work.bottom - s.gap];
+            s.others.iter().for_each(|o| { c.push(o.bottom); if near_h(o) { c.push(o.top - s.gap) } });
+            if let Some(v) = nearest(r.bottom, &c, s.th) { r.bottom = v }
+        }
+    }
+    let sc = scale_of(h);
+    let id = a.wins[i].id.clone();
+    let g = a.cfg.g(&id);
+    if left || right {
+        g.width = Some(((r.right - r.left) as f32 / sc).clamp(MIN_WIDTH, MAX_WIDTH));
+    }
+    if bottom {
+        g.height = Some((r.bottom - r.top) as f32 / sc);
+    }
+    let pw = (g.width.unwrap_or(a.wins[i].width) * sc).ceil() as i32;
+    if left {
+        r.left = r.right - pw;
+    } else {
+        r.right = r.left + pw;
+    }
+    a.wins[i].surf.move_to = Some(POINT { x: r.left, y: r.top });
+    render_win(a, i);
+    r.bottom = r.top + a.wins[i].surf.size().1; // content may need more height than asked
+}
+
+/// Stacks auto-placed (no saved position), unlocked gadgets in a column per monitor, keeping their order.
+fn restack(a: &mut App) {
+    let mut idx: Vec<usize> = (0..a.wins.len())
+        .filter(|&i| a.wins[i].placed && !a.cfg.locked(&a.wins[i].id) && a.cfg.gadgets.get(&a.wins[i].id).is_none_or(|g| g.y.is_none()))
+        .collect();
+    idx.sort_by_key(|&i| rect(a.wins[i].hwnd).top);
+    for &i in &idx {
+        a.wins[i].placed = false;
+    }
+    for &i in &idx {
+        place(a, i);
+        a.wins[i].placed = true;
+    }
+}
+
+/// "Organizar": forget saved positions of unlocked gadgets (they stay on their monitor) and stack them.
+fn arrange(a: &mut App) {
+    for i in 0..a.wins.len() {
+        let id = a.wins[i].id.clone();
+        if a.cfg.locked(&id) || !a.wins[i].placed {
+            continue;
+        }
+        let mon = mon_info(unsafe { MonitorFromWindow(a.wins[i].hwnd, MONITOR_DEFAULTTONEAREST) }).map(|m| m.name);
+        let g = a.cfg.g(&id);
+        (g.monitor, g.x, g.y) = (mon, None, None);
+    }
+    a.cfg.save();
+    restack(a);
 }
 
 fn render_win(a: &mut App, i: usize) {
@@ -301,10 +465,13 @@ fn render_win(a: &mut App, i: usize) {
     if w.ui.is_null() {
         return;
     }
-    let scale = unsafe { GetDpiForWindow(w.hwnd) }.max(96) as f32 / 96.0;
-    if let Err(e) = a.r.render(&mut w.surf, w.hwnd, &w.ui, w.width, scale) {
+    let g = a.cfg.gadgets.get(&w.id);
+    let width = g.and_then(|g| g.width).unwrap_or(w.width);
+    w.surf.min_h = g.and_then(|g| g.height).unwrap_or(0.0);
+    let scale = scale_of(w.hwnd);
+    if let Err(e) = a.r.render(&mut w.surf, w.hwnd, &w.ui, width, scale) {
         log(&format!("render '{}': {e}", w.id));
-        let _ = a.r.render(&mut w.surf, w.hwnd, &engine::error_ui(&e.message()), w.width, scale);
+        let _ = a.r.render(&mut w.surf, w.hwnd, &engine::error_ui(&e.message()), width, scale);
     }
 }
 
@@ -316,7 +483,11 @@ fn on_engine(a: &mut App) {
         if a.hidden && a.wins[i].placed {
             continue; // re-rendered when shown again
         }
+        let before = a.wins[i].surf.size().1;
         render_win(a, i);
+        if a.wins[i].placed && before != a.wins[i].surf.size().1 {
+            restack(a); // auto-placed gadgets below move with it
+        }
         if !a.wins[i].placed {
             place(a, i);
             a.wins[i].placed = true;
@@ -375,14 +546,15 @@ fn place(a: &mut App, i: usize) {
     let Some(m) = mons.iter().find(|m| Some(&m.name) == gc.monitor.as_ref()).or(mons.iter().find(|m| m.primary)).or(mons.first()) else { return };
     let r = rect(a.wins[i].hwnd);
     let (w, h) = (r.right - r.left, r.bottom - r.top);
-    let x = gc.x.map(|x| m.rc.left + x).unwrap_or(m.work.right - w - 24);
+    let gap = (a.cfg.gap as f32 * scale_of(a.wins[i].hwnd)).round() as i32;
+    let x = gc.x.map(|x| m.rc.left + x).unwrap_or(m.work.right - w - gap);
     let y = gc.y.map(|y| m.rc.top + y).unwrap_or_else(|| {
         // below the other auto-placed gadgets on this monitor
         let bottom = a.wins.iter().enumerate()
             .filter(|(j, o)| *j != i && o.placed && a.cfg.gadgets.get(&o.id).is_none_or(|g| g.y.is_none() && g.monitor.as_ref().is_none_or(|n| *n == m.name)))
             .map(|(_, o)| rect(o.hwnd).bottom)
             .max();
-        bottom.map(|b| b + 14).unwrap_or(m.work.top + 24)
+        bottom.map(|b| b + gap).unwrap_or(m.work.top + gap)
     });
     let x = x.clamp(m.work.left, (m.work.right - w).max(m.work.left));
     let y = y.clamp(m.work.top, (m.work.bottom - h).max(m.work.top));
@@ -403,7 +575,6 @@ fn save_pos(a: &mut App, hwnd: HWND) {
 
 fn set_topmost(hwnd: HWND, on: bool) {
     unsafe {
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, if on { 0 } else { 1 });
         let _ = SetWindowPos(hwnd, Some(if on { HWND_TOPMOST } else { HWND_BOTTOM }), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
@@ -452,6 +623,8 @@ fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
             add(m, 0, &name, false, false);
             let gc = a.cfg.g(&id).clone();
             add(m, CMD_TOPMOST, "Siempre encima", gc.topmost, true);
+            add(m, CMD_LOCK, "Bloquear posición y tamaño", a.cfg.locked(&id), !a.cfg.lock_all);
+            add(m, CMD_RESET, "Restablecer posición y tamaño", false, true);
             let mons = CreatePopupMenu().unwrap_or_default();
             let current = mon_info(MonitorFromWindow(w.hwnd, MONITOR_DEFAULTTONEAREST)).map(|m| m.name);
             for (k, mo) in monitors().iter().enumerate() {
@@ -473,6 +646,8 @@ fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
             add(list, 0, "(ninguno instalado)", false, false);
         }
         sub(m, "Gadgets", list);
+        add(m, CMD_LOCK_ALL, "Bloquear todos los gadgets", a.cfg.lock_all, true);
+        add(m, CMD_ARRANGE, "Organizar gadgets", false, !a.cfg.lock_all);
 
         let gal = CreatePopupMenu().unwrap_or_default();
         match &a.gallery {
@@ -535,7 +710,7 @@ fn command(cmd: u32, target: Option<HWND>) {
     match cmd {
         CMD_TOPMOST => if let Some(h) = target {
             if let Some(id) = id_of(h) {
-                let on = app(|a| { let g = a.cfg.g(&id); g.topmost = !g.topmost; let on = g.topmost; a.cfg.save(); on });
+                let on = app(|a| { let g = a.cfg.g(&id); g.topmost = !g.topmost; let on = g.topmost; a.cfg.save(); apply_flags(a); on });
                 if let Some(on) = on { set_topmost(h, on) }
             }
         },
@@ -603,11 +778,19 @@ fn command(cmd: u32, target: Option<HWND>) {
                 let Some(i) = a.wins.iter().position(|w| w.hwnd == h) else { return };
                 let id = a.wins[i].id.clone();
                 let g = a.cfg.g(&id);
-                (g.x, g.y) = (None, None);
+                (g.x, g.y, g.width, g.height) = (None, None, None, None);
                 a.cfg.save();
-                place(a, i);
+                render_win(a, i);
+                restack(a);
             });
         },
+        CMD_LOCK => if let Some(id) = target.and_then(id_of) {
+            app(|a| { let g = a.cfg.g(&id); g.locked = !g.locked; a.cfg.save(); apply_flags(a) });
+        },
+        CMD_LOCK_ALL => { app(|a| { a.cfg.lock_all = !a.cfg.lock_all; a.cfg.save(); apply_flags(a) }); }
+        CMD_SNAP => { app(|a| { a.cfg.snap = !a.cfg.snap; a.cfg.save() }); }
+        CMD_ARRANGE => { app(arrange); }
+        c if (CMD_GAP..CMD_GAP + 100).contains(&c) => { app(|a| { a.cfg.gap = (c - CMD_GAP) as i32; a.cfg.save(); restack(a) }); }
         _ => {}
     }
 }
@@ -794,13 +977,41 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
 unsafe extern "system" fn gadget_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match m {
-            WM_NCHITTEST => LRESULT(HTCAPTION as isize), // drag from anywhere
+            WM_NCHITTEST => {
+                if GetWindowLongPtrW(h, GWLP_USERDATA) & FLAG_LOCKED != 0 {
+                    return LRESULT(HTCLIENT as isize); // locked: no drag, no resize
+                }
+                // side and bottom edges resize; anywhere else drags
+                let (x, y) = lo_hi(lp);
+                let r = rect(h);
+                let e = (6.0 * scale_of(h)) as i32;
+                let (l, rt, b) = (x < r.left + e, x >= r.right - e, y >= r.bottom - e);
+                LRESULT(match (l, rt, b) {
+                    (true, _, true) => HTBOTTOMLEFT,
+                    (_, true, true) => HTBOTTOMRIGHT,
+                    (true, _, _) => HTLEFT,
+                    (_, true, _) => HTRIGHT,
+                    (_, _, true) => HTBOTTOM,
+                    _ => HTCAPTION,
+                } as isize)
+            }
+            WM_NCCALCSIZE => LRESULT(0), // no frame: the whole window is drawn by us
             WM_NCLBUTTONDBLCLK => LRESULT(0),
-            WM_NCRBUTTONUP => { show_menu(Some(h)); LRESULT(0) }
+            WM_NCRBUTTONUP | WM_RBUTTONUP => { show_menu(Some(h)); LRESULT(0) }
+            WM_MOVING => {
+                let r = &mut *(lp.0 as *mut RECT);
+                app(|a| snap_move(a, h, r));
+                LRESULT(1)
+            }
+            WM_SIZING => {
+                let r = &mut *(lp.0 as *mut RECT);
+                app(|a| on_sizing(a, h, wp.0 as u32, r));
+                LRESULT(1)
+            }
             WM_EXITSIZEMOVE => { app(|a| save_pos(a, h)); LRESULT(0) }
             WM_WINDOWPOSCHANGING => {
                 // desktop mode: stay below every other window
-                if GetWindowLongPtrW(h, GWLP_USERDATA) == 1 {
+                if GetWindowLongPtrW(h, GWLP_USERDATA) & FLAG_BOTTOM != 0 {
                     let p = &mut *(lp.0 as *mut WINDOWPOS);
                     p.hwndInsertAfter = HWND_BOTTOM;
                     p.flags &= !SWP_NOZORDER;
@@ -819,5 +1030,29 @@ unsafe extern "system" fn gadget_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
             }
             _ => DefWindowProcW(h, m, wp, lp),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn rc(l: i32, t: i32, r: i32, b: i32) -> RECT { RECT { left: l, top: t, right: r, bottom: b } }
+
+    #[test]
+    fn docks_with_gap_and_aligns() {
+        let s = Snap { others: vec![rc(1000, 100, 1300, 400)], work: rc(0, 0, 1920, 1040), gap: 12, th: 16 };
+        // dropped 7 px below the other gadget, 5 px off its left edge: docks under it, aligned
+        let mut r = rc(1005, 407, 1305, 607);
+        snap_rect(&mut r, &s);
+        assert_eq!((r.left, r.top, r.right, r.bottom), (1000, 412, 1300, 612));
+        // near the right screen edge: keeps `gap` from it
+        let mut r = rc(1610, 700, 1910, 800);
+        snap_rect(&mut r, &s);
+        assert_eq!(r.right, 1920 - 12);
+        // far from everything: untouched
+        let mut r = rc(500, 500, 700, 600);
+        snap_rect(&mut r, &s);
+        assert_eq!((r.left, r.top), (500, 500));
     }
 }

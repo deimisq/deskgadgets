@@ -196,6 +196,7 @@ fn installed(a: &App) -> Value {
                     wrap(&m.description, 12.0, "dim"),
                     text(&perms_text(&m.permissions), 11.0, 400, "faint"),
                 ]),
+                json!({"t":"button","icon":"\u{E74D}","style":"danger","action":format!("c:{}", CMD_UNINSTALL + k as u32)}),
                 toggle(g.enabled, &format!("c:{}", CMD_TOGGLE + k as u32)),
             ]),
         ];
@@ -204,22 +205,29 @@ fn installed(a: &App) -> Value {
             let current = mon_info(unsafe { MonitorFromWindow(w.hwnd, MONITOR_DEFAULTTONEAREST) }).map(|m| m.name);
             controls.push(text("Siempre encima", 12.0, 400, "dim"));
             controls.push(toggle(g.topmost, &format!("c:{CMD_TOPMOST}:{}", m.id)));
+            controls.push(json!({"t":"col","w":6,"children":[]}));
+            if a.cfg.lock_all {
+                controls.push(text("Todos bloqueados", 12.0, 400, "faint"));
+            } else {
+                controls.push(text("Bloqueado", 12.0, 400, "dim"));
+                controls.push(toggle(g.locked, &format!("c:{CMD_LOCK}:{}", m.id)));
+            }
             if mons.len() > 1 {
-                controls.push(json!({"t":"col","w":14,"children":[]}));
-                controls.push(text("Monitor", 12.0, 400, "dim"));
+                controls.push(spacer());
                 for (j, mo) in mons.iter().enumerate() {
                     controls.push(json!({"t":"button","label":(j + 1).to_string(),"style":"ghost","w":30,
                         "selected": current.as_ref() == Some(&mo.name),
                         "action": format!("c:{}:{}", CMD_MONITOR + j as u32, m.id)}));
                 }
             }
-            controls.push(spacer());
-            controls.push(button("Recolocar", "ghost", &format!("c:{CMD_RESET}:{}", m.id)));
+            if mons.len() <= 1 {
+                controls.push(spacer());
+            }
+            controls.push(button("Restablecer", "ghost", &format!("c:{CMD_RESET}:{}", m.id)));
         } else {
             controls.push(text("Desactivado", 12.0, 400, "faint"));
             controls.push(spacer());
         }
-        controls.push(button("Desinstalar", "danger", &format!("c:{}", CMD_UNINSTALL + k as u32)));
         items.push(row(8.0, controls));
         card(items)
     }).collect();
@@ -270,13 +278,21 @@ fn gallery(a: &App) -> Value {
 
 fn setting(title: &str, desc: &str, control: Value) -> Value {
     card(vec![row(12.0, vec![
-        col(2.0, vec![text(title, 14.0, 600, "fg"), wrap(desc, 12.0, "dim")]),
+        json!({"t":"col","gap":2,"flex":1,"children":[text(title, 14.0, 600, "fg"), wrap(desc, 12.0, "dim")]}),
         control,
     ])])
 }
 
 fn settings(a: &App) -> Value {
+    let gaps: Vec<Value> = GAPS.iter().map(|g| json!({"t":"button","label":format!("{g}"),"style":"ghost","w":36,
+        "selected": a.cfg.gap == *g, "action": format!("c:{}", CMD_GAP + *g as u32)})).collect();
     col(10.0, vec![
+        text("Colocación", 12.0, 600, "faint"),
+        setting("Bloquear todos los gadgets", "Nadie podrá moverlos ni cambiarles el tamaño. También puedes bloquear cada uno en Instalados.", toggle(a.cfg.lock_all, &format!("c:{CMD_LOCK_ALL}"))),
+        setting("Acoplar automáticamente", "Al mover o cambiar el tamaño, se alinean entre sí y con los bordes de la pantalla. Mantén Alt para moverlos libremente.", toggle(a.cfg.snap, &format!("c:{CMD_SNAP}"))),
+        setting("Espaciado", "Separación entre gadgets acoplados y con el borde de la pantalla, en píxeles.", row(4.0, gaps)),
+        setting("Organizar gadgets", "Los pone en columna, en la esquina superior derecha de su monitor. Los bloqueados no se mueven.", button("Organizar", "primary", &format!("c:{CMD_ARRANGE}"))),
+        text("General", 12.0, 600, "faint"),
         setting("Iniciar con Windows", "Abre DeskGadgets al iniciar sesión.", toggle(autostart(), &format!("c:{CMD_AUTOSTART}"))),
         setting("Ocultar gadgets", "Esconde todos los gadgets sin cerrarlos; dejan de actualizarse mientras tanto.", toggle(a.hidden, &format!("c:{CMD_SHOW_ALL}"))),
         setting("Instalar desde archivo", "Instala un gadget .wasm de tu equipo. Se te mostrarán sus permisos antes.", button("Elegir archivo…", "ghost", &format!("c:{CMD_INSTALL_FILE}"))),

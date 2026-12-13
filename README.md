@@ -15,6 +15,7 @@ Incluye tres gadgets de serie: **Reloj**, **Sistema** (CPU, RAM, discos, red, ti
 - Soporte multimonitor, DPI por monitor, color de acento de Windows, posición recordada por gadget.
 - Icono en la bandeja, inicio con Windows opcional, instancia única.
 - «Centro de gadgets»: ventana de gestión propia (instalar, activar, colocar y desinstalar gadgets) dibujada con el mismo motor que los gadgets.
+- Colocación fácil: acople automático con espaciado fijo, «Organizar gadgets», cambio de tamaño y bloqueo global o por gadget.
 
 ## Requisitos
 
@@ -35,7 +36,7 @@ rustup target add wasm32-unknown-unknown
 - `dist/<gadget>.wasm` (uno por gadget)
 - `registry/index.json` actualizado (ver [Publicar](#publicar-en-la-galería))
 
-Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.2.0`.
+Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.3.0`.
 
 ## Uso
 
@@ -43,19 +44,29 @@ Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.2.0`.
 2. Aparece un icono en la bandeja del sistema. **Clic izquierdo**: abre el Centro de gadgets (también con la entrada **Abrir DeskGadgets** del menú de la bandeja, que se abre con clic derecho).
 3. Clic derecho sobre un gadget: menú del gadget. **Arrastra** desde cualquier punto del gadget para moverlo; la posición se guarda por monitor.
 
+### Colocar, acoplar y redimensionar
+
+- **Acople automático**: al arrastrar un gadget, se pega a los demás con el espaciado elegido y se alinea con sus bordes; también guarda esa distancia con los bordes de la pantalla. Mantén **Alt** para moverlo libremente. Se puede desactivar en *Ajustes*.
+- **Espaciado**: 8, 12, 16 o 24 px (por defecto 12), en *Ajustes*.
+- **Organizar gadgets**: pone los gadgets sin bloquear en columna en la esquina superior derecha de su monitor; la columna se mantiene ordenada aunque un gadget cambie de alto.
+- **Cambiar el tamaño**: arrastra el borde izquierdo, derecho o inferior. El borde también se acopla al de los otros gadgets, así es fácil dejarlos del mismo ancho. El contenido no se escala: el gadget gana espacio.
+- **Bloquear**: todos a la vez (*Ajustes* o menú de la bandeja) o cada uno (*Instalados* o su menú). Un gadget bloqueado no se mueve ni cambia de tamaño; el clic derecho sigue funcionando.
+- **Restablecer posición y tamaño**: en el menú del gadget o en *Instalados*.
+
 El icono de la aplicación va incrustado en el `.exe` (`host/app.rc`, `host/assets/icon.ico`; se puede regenerar con `host/assets/gen_icon.py`).
 
 ### Centro de gadgets
 
 Ventana de gestión de la propia aplicación. Se cierra con **Esc** o con la **X**; se arrastra desde cualquier zona que no sea clicable. Tiene tres pestañas:
 
-- **Instalados**: una tarjeta por gadget con su nombre, versión, autor, descripción y los **permisos** que solicita. Cada tarjeta ofrece el interruptor de activar/desactivar, el interruptor **Siempre encima**, los botones de **monitor** (uno por pantalla, si hay más de una), **Recolocar** y **Desinstalar**.
+- **Instalados**: una tarjeta por gadget con su nombre, versión, autor, descripción y los **permisos** que solicita. Cada tarjeta ofrece el interruptor de activar/desactivar, el interruptor **Siempre encima**, el interruptor **Bloqueado**, los botones de **monitor** (uno por pantalla, si hay más de una), **Restablecer** y el botón de **desinstalar** (papelera).
 - **Galería**: carga el índice en línea e **instala** o **actualiza** gadgets con un clic (con la confirmación de permisos habitual).
-- **Ajustes**: **Iniciar con Windows**, **Ocultar gadgets**, **Instalar desde archivo**, **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
+- **Ajustes**: sección *Colocación* (**Bloquear todos los gadgets**, **Acoplar automáticamente**, **Espaciado**, **Organizar**) y sección *General*: **Iniciar con Windows**, **Ocultar gadgets**, **Instalar desde archivo**, **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
 
 Menú de un gadget (clic derecho sobre él):
 
 - **Siempre encima**: activado, el gadget queda sobre las demás ventanas. Desactivado (modo escritorio), queda al fondo, bajo todas las ventanas.
+- **Bloquear posición y tamaño** y **Restablecer posición y tamaño**.
 - **Mostrar en**: elige el monitor.
 - **Quitar del escritorio**: lo desactiva (se puede reactivar desde el Centro de gadgets o *Gadgets*).
 
@@ -63,6 +74,7 @@ Menú de la bandeja:
 
 - **Abrir DeskGadgets**: abre el Centro de gadgets (entrada predeterminada).
 - **Gadgets**: activar/desactivar cada gadget instalado.
+- **Bloquear todos los gadgets** y **Organizar gadgets**.
 - **Galería en línea**: cargar el índice, instalar o actualizar.
 - **Instalar desde archivo…**: instala un `.wasm` local.
 - **Desinstalar**, **Abrir carpeta de gadgets**, **Actualizar ahora**, **Ocultar/Mostrar gadgets**, **Iniciar con Windows**, **Salir**.
@@ -72,7 +84,7 @@ Archivos de datos en `%APPDATA%\DeskGadgets\`:
 | Ruta | Contenido |
 |------|-----------|
 | `gadgets\*.wasm` | Gadgets instalados (`<id>.wasm`) |
-| `config.json` | `registry_url`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y` |
+| `config.json` | `registry_url`, `lock_all`, `snap`, `gap`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y`, `locked`, `width`, `height` |
 | `log.txt` | Registro del anfitrión (errores de dibujo), útil al desarrollar |
 
 Para usar tu propia galería, cambia `registry_url` en `config.json`. El valor por defecto apunta a `https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/index.json`; sustituye `OWNER` por el usuario/organización de tu repositorio (compilado en `host/src/main.rs`).
@@ -227,13 +239,13 @@ Todo nodo es un objeto con `"t"` (tipo). El gadget se dibuja con 16 de margen in
 
 Propiedades comunes: `w` (ancho fijo), `flex` (peso dentro de `row`), `margin_top` (dentro de `col`), `action` (texto que hace clicable cualquier nodo).
 
-**Importante:** en la v0.2.0 los clics solo se gestionan en la ventana propia del Centro de gadgets (`box`, `scroll`, `button`, `toggle` y `action` se usan ahí). Las ventanas de los gadgets **no reciben clics todavía**, así que los gadgets no deben depender de `action`.
+**Importante:** en la v0.3.0 los clics solo se gestionan en la ventana propia del Centro de gadgets (`box`, `scroll`, `button`, `toggle` y `action` se usan ahí). Las ventanas de los gadgets **no reciben clics todavía**, así que los gadgets no deben depender de `action`.
 
 Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `warn`, `bad`, `track`, o `#RRGGBB` / `#RRGGBBAA`.
 
 ## Publicar en la galería
 
-1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.2.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
+1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.3.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
 2. `registry/index.json` es una lista de entradas (el script lo genera):
 
 ```json
@@ -245,7 +257,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
     "author": "yo",
     "description": "Hora actual",
     "icon": "\uE823",
-    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.2.0/hola.wasm",
+    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.3.0/hola.wasm",
     "sha256": "<hash SHA-256 del .wasm en minúsculas>"
   }
 ]
@@ -279,11 +291,11 @@ MIT.
 
 ## English summary
 
-**DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/RAM/disks/network/uptime) and Logitech (battery and status through G HUB, which must be installed).
+**DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/RAM/disks/network/uptime) and Logitech (battery and status through G HUB, which must be installed). Gadgets snap to each other at a fixed gap while dragging or resizing (hold Alt to move freely), can be auto-arranged in a column, resized, and locked globally or one by one.
 
 - **Build**: `rustup target add wasm32-unknown-unknown`, then `./build.ps1`. Output goes to `dist/`.
 - **Use**: tray icon (left click opens the "Centro de gadgets" management window, also opened automatically on first run; right click opens the menu); right-click a gadget for "Siempre encima" (always on top vs. desktop mode) and "Mostrar en" (monitor); drag to move. Config lives in `%APPDATA%\DeskGadgets\config.json`.
-- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property, which in v0.2.0 only work inside the app's own Centro de gadgets window). In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
+- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property, which in v0.3.0 only work inside the app's own Centro de gadgets window). In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
 - **Gallery**: attach the `.wasm` to a GitHub release and add `{id, name, version, author, url, sha256}` (optional `description` and `icon`) to `registry/index.json`.
 - **Security**: Wasm sandbox, 200M fuel per update, 64 MiB memory cap, install-time permission prompt, HTTPS-only downloads with SHA-256 check.
 - **Known limitations**: Win+D hides gadgets in desktop mode; only devices visible to G HUB (not Logi Options+); the G HUB websocket API is undocumented and may change; gadgets have no click interaction yet (`action` is only handled in the Centro de gadgets).

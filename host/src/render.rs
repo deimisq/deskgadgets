@@ -43,9 +43,16 @@ pub struct Surface {
     pub scroll: f32,
     /// Fully opaque background (windows like the manager).
     pub opaque: bool,
+    /// Minimum height in DIPs (user-resized gadgets).
+    pub min_h: f32,
+    /// Moves the window in the same update (resizing from the left edge).
+    pub move_to: Option<POINT>,
 }
 
 impl Surface {
+    /// Size in pixels of the last frame.
+    pub fn size(&self) -> (i32, i32) { self.size }
+
     /// Action under a point given in window pixels.
     pub fn hit(&self, x: i32, y: i32) -> Option<String> {
         let (x, y) = (x as f32 / self.scale, y as f32 / self.scale);
@@ -65,7 +72,7 @@ struct Ctx {
 
 impl Default for Surface {
     fn default() -> Self {
-        Surface { rt: None, dc: unsafe { CreateCompatibleDC(None) }, bmp: HBITMAP::default(), size: (0, 0), scale: 1.0, hits: Vec::new(), hover: None, scroll: 0.0, opaque: false }
+        Surface { rt: None, dc: unsafe { CreateCompatibleDC(None) }, bmp: HBITMAP::default(), size: (0, 0), scale: 1.0, hits: Vec::new(), hover: None, scroll: 0.0, opaque: false, min_h: 0.0, move_to: None }
     }
 }
 
@@ -271,6 +278,9 @@ impl Renderer {
                 for k in &mut it.kids {
                     k.y = (it.h - k.h) / 2.0;
                 }
+                if !stretch && sum == 0.0 {
+                    it.w = (x - gap).max(0.0); // a nested row of fixed items is as wide as its content
+                }
                 it
             }
             "button" => {
@@ -316,7 +326,7 @@ impl Renderer {
     /// Lays out and draws `ui` into the window. `width` in DIPs, `scale` = DPI / 96.
     pub fn render(&mut self, s: &mut Surface, hwnd: HWND, ui: &Value, width: f32, scale: f32) -> Result<()> {
         let root = self.build(ui, width - 2.0 * PAD, true).map_err(|e| ctx(e, "layout"))?;
-        let height = root.h + 2.0 * PAD;
+        let height = (root.h + 2.0 * PAD).max(s.min_h);
         let (pw, ph) = ((width * scale).ceil() as i32, (height * scale).ceil() as i32);
         unsafe {
             if s.size != (pw, ph) {
@@ -364,7 +374,8 @@ impl Renderer {
                 return Ok(());
             }
             let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8, ..Default::default() };
-            UpdateLayeredWindow(hwnd, None, None, Some(&SIZE { cx: pw, cy: ph }), Some(s.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA).map_err(|e| ctx(e, "ulw"))?;
+            let dst = s.move_to.take();
+            UpdateLayeredWindow(hwnd, None, dst.as_ref().map(|p| p as *const POINT), Some(&SIZE { cx: pw, cy: ph }), Some(s.dc), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA).map_err(|e| ctx(e, "ulw"))?;
         }
         Ok(())
     }

@@ -82,7 +82,7 @@ checksum = "4583a4551df46e2792f82ceeac45e850d2e2d5debba0b91f102385cda5b11f06"
 
 [[package]]
 name = "deskgadgets"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "embed-resource",
  "serde",
@@ -138,28 +138,28 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
 name = "gadget-clock"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "gadget-sdk",
 ]
 
 [[package]]
 name = "gadget-logitech"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "gadget-sdk",
 ]
 
 [[package]]
 name = "gadget-sdk"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "gadget-system"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "gadget-sdk",
 ]
