@@ -2,8 +2,8 @@ use gadget_sdk::{host, json, ui::*, Value};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-gadget_sdk::gadget!(r#"{"id":"system","name":"Sistema","version":"0.1.0","author":"DeskGadgets",
-  "description":"CPU, memoria, discos, red y tiempo encendido","interval_ms":2000,"width":280,
+gadget_sdk::gadget!(r#"{"id":"system","name":"Sistema","version":"0.2.0","author":"DeskGadgets",
+  "description":"CPU, memoria, discos, red y tiempo encendido","icon":"\uE950","interval_ms":2000,"width":280,
   "permissions":["system"]}"#, update);
 
 static CPU_HISTORY: Mutex<VecDeque<f64>> = Mutex::new(VecDeque::new());

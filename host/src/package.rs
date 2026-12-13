@@ -21,6 +21,9 @@ pub struct Manifest {
     pub width: f32,
     #[serde(default)]
     pub permissions: Vec<String>,
+    /// Segoe Fluent Icons glyph shown in the gadget center.
+    #[serde(default)]
+    pub icon: String,
 }
 fn default_interval() -> u64 { 2000 }
 fn default_width() -> f32 { 280.0 }
@@ -35,6 +38,10 @@ pub struct Entry {
     pub author: String,
     pub url: String,
     pub sha256: String,
+    #[serde(default)]
+    pub description: String,
+    #[serde(default)]
+    pub icon: String,
 }
 
 pub struct Installed {
@@ -120,7 +127,7 @@ pub fn download(url: &str) -> Result<Vec<u8>, String> {
     }
     let tmp = std::env::temp_dir().join(format!("deskgadgets-{}.tmp", std::process::id()));
     unsafe { URLDownloadToFileW(None, &HSTRING::from(url), &HSTRING::from(tmp.as_os_str()), 0, None) }
-        .map_err(|e| format!("no se pudo descargar: {}", e.message()))?;
+        .map_err(|e| format!("no se pudo descargar {url}: {}", e.message()))?;
     let data = std::fs::read(&tmp).map_err(|e| e.to_string());
     let _ = std::fs::remove_file(&tmp);
     data

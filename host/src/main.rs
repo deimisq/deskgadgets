@@ -1,6 +1,7 @@
-﻿#![windows_subsystem = "windows"]
+#![windows_subsystem = "windows"]
 mod caps;
 mod engine;
+mod manager;
 mod package;
 mod render;
 
@@ -22,6 +23,7 @@ use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::Controls::Dialogs::*;
 use windows::Win32::UI::HiDpi::*;
+use windows::Win32::UI::Input::KeyboardAndMouse::{TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -29,6 +31,7 @@ const WM_ENGINE: u32 = WM_APP + 1;
 const WM_TRAY: u32 = WM_APP + 2;
 const WM_JOB: u32 = WM_APP + 3;
 const WM_RERENDER: u32 = WM_APP + 4;
+const WM_MOUSELEAVE: u32 = 0x02A3;
 
 const DEFAULT_REGISTRY: &str = "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/index.json";
 const RUN_KEY: PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
@@ -50,6 +53,9 @@ const CMD_GALLERY_LOAD: u32 = 15;
 const CMD_REFRESH: u32 = 16;
 const CMD_SHOW_ALL: u32 = 17;
 const CMD_OPEN_FOLDER: u32 = 18;
+const CMD_OPEN_MANAGER: u32 = 19;
+const CMD_RESET: u32 = 20;
+const CMD_ABOUT: u32 = 21;
 const CMD_TOGGLE: u32 = 1000;
 const CMD_UNINSTALL: u32 = 2000;
 const CMD_GALLERY: u32 = 3000;
@@ -59,14 +65,14 @@ static MAIN: AtomicIsize = AtomicIsize::new(0);
 
 #[derive(Serialize, Deserialize)]
 struct Config {
-    #[serde(default = "default_registry")]
-    registry_url: String,
+    /// Only set when the user points the gallery somewhere else.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    registry_url: Option<String>,
     #[serde(default)]
     seeded: bool,
     #[serde(default)]
     gadgets: BTreeMap<String, GadgetCfg>,
 }
-fn default_registry() -> String { DEFAULT_REGISTRY.into() }
 
 #[derive(Serialize, Deserialize, Clone)]
 struct GadgetCfg {
@@ -101,11 +107,15 @@ impl Config {
     fn load() -> Self {
         std::fs::read(data_dir().join("config.json")).ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Config { registry_url: default_registry(), seeded: false, gadgets: BTreeMap::new() })
+            .unwrap_or(Config { registry_url: None, seeded: false, gadgets: BTreeMap::new() })
     }
     fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
         let _ = std::fs::write(data_dir().join("config.json"), serde_json::to_vec_pretty(self).unwrap_or_default());
+    }
+    fn registry(&self) -> String {
+        // v0.1 saved the placeholder OWNER url: ignore it
+        self.registry_url.clone().filter(|u| !u.contains("/OWNER/")).unwrap_or(DEFAULT_REGISTRY.into())
     }
     fn g(&mut self, id: &str) -> &mut GadgetCfg { self.gadgets.entry(id.to_string()).or_default() }
 }
@@ -138,6 +148,7 @@ struct App {
     gallery: Gallery,
     taskbar_created: u32,
     icon: HICON,
+    mgr: Option<manager::Mgr>,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -177,14 +188,24 @@ fn main() {
         }
         let hinst: HINSTANCE = GetModuleHandleW(None).unwrap_or_default().into();
         let cursor = LoadCursorW(None, IDC_ARROW).unwrap_or_default();
-        for (name, proc_) in [(w!("DeskGadgetsMain"), Some(main_proc as _)), (w!("DeskGadget"), Some(gadget_proc as _))] {
-            RegisterClassW(&WNDCLASSW { lpfnWndProc: proc_, hInstance: hinst, lpszClassName: name, hCursor: cursor, ..Default::default() });
+        // icon resource 1 (host/app.rc); falls back to the generic one
+        let app_icon = LoadIconW(Some(hinst), PCWSTR(1 as _)).or_else(|_| LoadIconW(None, IDI_APPLICATION)).unwrap_or_default();
+        let tray_icon = LoadImageW(Some(hinst), PCWSTR(1 as _), IMAGE_ICON, GetSystemMetrics(SM_CXSMICON), GetSystemMetrics(SM_CYSMICON), LR_DEFAULTCOLOR)
+            .map(|h| HICON(h.0)).unwrap_or(app_icon);
+        let classes: [(PCWSTR, WNDPROC); 3] = [
+            (w!("DeskGadgetsMain"), Some(main_proc)),
+            (w!("DeskGadget"), Some(gadget_proc)),
+            (w!("DeskGadgetsManager"), Some(manager_proc)),
+        ];
+        for (name, proc_) in classes {
+            RegisterClassW(&WNDCLASSW { lpfnWndProc: proc_, hInstance: hinst, lpszClassName: name, hCursor: cursor, hIcon: app_icon, ..Default::default() });
         }
         let main = CreateWindowExW(WS_EX_TOOLWINDOW, w!("DeskGadgetsMain"), w!("DeskGadgets"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None)
             .expect("main window");
         MAIN.store(main.0 as isize, Ordering::Relaxed);
 
         let mut cfg = Config::load();
+        let first_run = !cfg.seeded;
         if !cfg.seeded {
             for b in BUNDLED {
                 let _ = package::install(&gadgets_dir(), b);
@@ -210,11 +231,15 @@ fn main() {
             hidden: false,
             gallery: Gallery::NotLoaded,
             taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
-            icon: LoadIconW(None, IDI_APPLICATION).unwrap_or_default(),
+            icon: tray_icon,
+            mgr: None,
         };
         tray(&a, NIM_ADD);
         APP.with(|s| *s.borrow_mut() = Some(a));
         app(reload);
+        if first_run {
+            app(manager::open); // show people where everything is
+        }
 
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).as_bool() {
@@ -418,6 +443,9 @@ fn sep(menu: HMENU) {
 fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
     unsafe {
         let m = CreatePopupMenu().unwrap_or_default();
+        add(m, CMD_OPEN_MANAGER, "Abrir DeskGadgets", false, true);
+        let _ = SetMenuDefaultItem(m, CMD_OPEN_MANAGER, 0);
+        sep(m);
         if let Some(w) = target.and_then(|h| a.wins.iter().find(|w| w.hwnd == h)) {
             let id = w.id.clone();
             let name = a.installed.iter().find(|i| i.manifest.id == id).map(|i| i.manifest.name.clone()).unwrap_or(id.clone());
@@ -427,7 +455,7 @@ fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
             let mons = CreatePopupMenu().unwrap_or_default();
             let current = mon_info(MonitorFromWindow(w.hwnd, MONITOR_DEFAULTTONEAREST)).map(|m| m.name);
             for (k, mo) in monitors().iter().enumerate() {
-                let label = format!("Monitor {} â€” {}Ã—{}{}", k + 1, mo.rc.right - mo.rc.left, mo.rc.bottom - mo.rc.top, if mo.primary { " (principal)" } else { "" });
+                let label = format!("Monitor {} — {}×{}{}", k + 1, mo.rc.right - mo.rc.left, mo.rc.bottom - mo.rc.top, if mo.primary { " (principal)" } else { "" });
                 add(mons, CMD_MONITOR + k as u32, &label, current.as_ref() == Some(&mo.name), true);
             }
             sub(m, "Mostrar en", mons);
@@ -438,7 +466,7 @@ fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
         let uninstall = CreatePopupMenu().unwrap_or_default();
         for (k, i) in a.installed.iter().enumerate() {
             let on = a.cfg.gadgets.get(&i.manifest.id).is_none_or(|g| g.enabled);
-            add(list, CMD_TOGGLE + k as u32, &format!("{}  Â·  v{}", i.manifest.name, i.manifest.version), on, true);
+            add(list, CMD_TOGGLE + k as u32, &format!("{}  ·  v{}", i.manifest.name, i.manifest.version), on, true);
             add(uninstall, CMD_UNINSTALL + k as u32, &i.manifest.name, false, true);
         }
         if a.installed.is_empty() {
@@ -448,8 +476,8 @@ fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
 
         let gal = CreatePopupMenu().unwrap_or_default();
         match &a.gallery {
-            Gallery::NotLoaded => add(gal, CMD_GALLERY_LOAD, "Cargar galerÃ­aâ€¦", false, true),
-            Gallery::Loading => add(gal, 0, "Cargandoâ€¦", false, false),
+            Gallery::NotLoaded => add(gal, CMD_GALLERY_LOAD, "Cargar galería…", false, true),
+            Gallery::Loading => add(gal, 0, "Cargando…", false, false),
             Gallery::Failed(e) => {
                 add(gal, 0, e, false, false);
                 add(gal, CMD_GALLERY_LOAD, "Reintentar", false, true);
@@ -458,21 +486,21 @@ fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
                 for (k, e) in entries.iter().enumerate() {
                     let inst = a.installed.iter().find(|i| i.manifest.id == e.id).map(|i| i.manifest.version.clone());
                     let label = match inst {
-                        Some(v) if v == e.version => format!("{} â€” {}  (instalado)", e.name, e.author),
-                        Some(v) => format!("{} â€” {}  (actualizar v{v} â†’ v{})", e.name, e.author, e.version),
-                        None => format!("{} â€” {}  v{}", e.name, e.author, e.version),
+                        Some(v) if v == e.version => format!("{} — {}  (instalado)", e.name, e.author),
+                        Some(v) => format!("{} — {}  (actualizar v{v} → v{})", e.name, e.author, e.version),
+                        None => format!("{} — {}  v{}", e.name, e.author, e.version),
                     };
                     add(gal, CMD_GALLERY + k as u32, &label, false, true);
                 }
                 if entries.is_empty() {
-                    add(gal, 0, "(galerÃ­a vacÃ­a)", false, false);
+                    add(gal, 0, "(galería vacía)", false, false);
                 }
                 sep(gal);
-                add(gal, CMD_GALLERY_LOAD, "Actualizar galerÃ­a", false, true);
+                add(gal, CMD_GALLERY_LOAD, "Actualizar galería", false, true);
             }
         }
-        sub(m, "GalerÃ­a en lÃ­nea", gal);
-        add(m, CMD_INSTALL_FILE, "Instalar desde archivoâ€¦", false, true);
+        sub(m, "Galería en línea", gal);
+        add(m, CMD_INSTALL_FILE, "Instalar desde archivo…", false, true);
         sub(m, "Desinstalar", uninstall);
         add(m, CMD_OPEN_FOLDER, "Abrir carpeta de gadgets", false, true);
         sep(m);
@@ -537,7 +565,7 @@ fn command(cmd: u32, target: Option<HWND>) {
         }
         c if (CMD_UNINSTALL..CMD_UNINSTALL + 1000).contains(&c) => {
             let Some((name, path, id)) = app(|a| a.installed.get((c - CMD_UNINSTALL) as usize).map(|i| (i.manifest.name.clone(), i.path.clone(), i.manifest.id.clone()))).flatten() else { return };
-            if ask(&format!("Â¿Desinstalar el gadget Â«{name}Â»?"), "Desinstalar") {
+            if ask(&format!("¿Desinstalar el gadget «{name}»?"), "Desinstalar") {
                 let _ = std::fs::remove_file(path);
                 app(|a| { a.cfg.gadgets.remove(&id); a.cfg.save(); reload(a) });
             }
@@ -549,7 +577,7 @@ fn command(cmd: u32, target: Option<HWND>) {
             }
         }
         CMD_GALLERY_LOAD => {
-            let url = app(|a| { a.gallery = Gallery::Loading; a.cfg.registry_url.clone() });
+            let url = app(|a| { a.gallery = Gallery::Loading; a.cfg.registry() });
             if let Some(url) = url {
                 spawn_job(move || Job::Gallery(package::gallery(&url)));
             }
@@ -568,6 +596,18 @@ fn command(cmd: u32, target: Option<HWND>) {
         CMD_SHOW_ALL => { app(|a| { let h = !a.hidden; set_hidden(a, h) }); }
         CMD_AUTOSTART => set_autostart(!autostart()),
         CMD_EXIT => unsafe { PostQuitMessage(0) },
+        CMD_OPEN_MANAGER => { app(manager::open); }
+        CMD_ABOUT => unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(manager::repo_url()), None, None, SW_SHOWNORMAL); },
+        CMD_RESET => if let Some(h) = target {
+            app(|a| {
+                let Some(i) = a.wins.iter().position(|w| w.hwnd == h) else { return };
+                let id = a.wins[i].id.clone();
+                let g = a.cfg.g(&id);
+                (g.x, g.y) = (None, None);
+                a.cfg.save();
+                place(a, i);
+            });
+        },
         _ => {}
     }
 }
@@ -579,11 +619,11 @@ fn install_flow(wasm: &[u8]) {
         Err(e) => return msg(&format!("No se puede instalar: {e}")),
     };
     let perms: Vec<String> = m.permissions.iter()
-        .map(|p| format!("  â€¢  {}", caps::PERMISSIONS.iter().find(|(k, _)| k == p).map(|(_, d)| *d).unwrap_or(p)))
+        .map(|p| format!("  •  {}", caps::PERMISSIONS.iter().find(|(k, _)| k == p).map(|(_, d)| *d).unwrap_or(p)))
         .collect();
-    let perms = if perms.is_empty() { "  â€¢  Ninguno".to_string() } else { perms.join("\n") };
+    let perms = if perms.is_empty() { "  •  Ninguno".to_string() } else { perms.join("\n") };
     let author = if m.author.is_empty() { "autor desconocido".into() } else { m.author.clone() };
-    let text = format!("Â¿Instalar Â«{}Â» v{} de {author}?\n\n{}\n\nPermisos que pide:\n{perms}\n\nInstala solo gadgets de fuentes en las que confÃ­es.", m.name, m.version, m.description);
+    let text = format!("¿Instalar «{}» v{} de {author}?\n\n{}\n\nPermisos que pide:\n{perms}\n\nInstala solo gadgets de fuentes en las que confíes.", m.name, m.version, m.description);
     if !ask(&text, "Instalar gadget") {
         return;
     }
@@ -597,9 +637,9 @@ fn on_jobs() {
     let jobs: Vec<Job> = std::mem::take(&mut *JOBS.lock().unwrap());
     for j in jobs {
         match j {
-            Job::Gallery(r) => { app(|a| a.gallery = match r { Ok(e) => Gallery::Ready(e), Err(e) => Gallery::Failed(e) }); }
+            Job::Gallery(r) => { app(|a| { a.gallery = match r { Ok(e) => Gallery::Ready(e), Err(e) => Gallery::Failed(e) }; manager::refresh(a) }); }
             Job::Fetched(_, Ok(bytes)) => install_flow(&bytes),
-            Job::Fetched(e, Err(err)) => msg(&format!("No se pudo descargar Â«{}Â»: {err}", e.name)),
+            Job::Fetched(e, Err(err)) => msg(&format!("No se pudo descargar «{}»: {err}", e.name)),
         }
     }
 }
@@ -649,6 +689,78 @@ fn set_autostart(on: bool) {
 
 // ---------- window procedures ----------
 
+fn lo_hi(l: LPARAM) -> (i32, i32) {
+    ((l.0 & 0xFFFF) as i16 as i32, ((l.0 >> 16) & 0xFFFF) as i16 as i32)
+}
+
+fn mgr_hit(x: i32, y: i32) -> Option<String> {
+    app(|a| a.mgr.as_ref().and_then(|m| m.surf.hit(x, y))).flatten()
+}
+
+fn mgr_hover(h: Option<String>) {
+    app(|a| {
+        let changed = a.mgr.as_mut().is_some_and(|m| if m.surf.hover != h { m.surf.hover = h; true } else { false });
+        if changed {
+            manager::refresh(a);
+        }
+    });
+}
+
+unsafe extern "system" fn manager_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        match m {
+            WM_NCHITTEST => {
+                let (sx, sy) = lo_hi(lp);
+                let r = rect(h);
+                // clickable elements are client area; everything else drags the window
+                LRESULT(if mgr_hit(sx - r.left, sy - r.top).is_some() { HTCLIENT } else { HTCAPTION } as isize)
+            }
+            WM_SETCURSOR if (lp.0 & 0xFFFF) as u32 == HTCLIENT => {
+                SetCursor(LoadCursorW(None, IDC_HAND).ok());
+                LRESULT(1)
+            }
+            WM_MOUSEMOVE => {
+                let (x, y) = lo_hi(lp);
+                let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+                let _ = TrackMouseEvent(&mut t);
+                mgr_hover(mgr_hit(x, y));
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE | WM_NCMOUSEMOVE => {
+                mgr_hover(None);
+                DefWindowProcW(h, m, wp, lp)
+            }
+            WM_LBUTTONUP => {
+                let (x, y) = lo_hi(lp);
+                if let Some(action) = mgr_hit(x, y) {
+                    manager::act(&action);
+                }
+                LRESULT(0)
+            }
+            WM_MOUSEWHEEL => {
+                let delta = ((wp.0 >> 16) & 0xFFFF) as i16 as f32;
+                app(|a| {
+                    if let Some(mg) = a.mgr.as_mut() {
+                        mg.surf.scroll -= delta / 120.0 * 72.0;
+                    }
+                    manager::refresh(a);
+                });
+                LRESULT(0)
+            }
+            WM_KEYDOWN if wp.0 == VK_ESCAPE.0 as usize => { app(manager::close); LRESULT(0) }
+            WM_CLOSE => { app(manager::close); LRESULT(0) }
+            WM_DPICHANGED => {
+                let r = &*(lp.0 as *const RECT);
+                let _ = SetWindowPos(h, None, r.left, r.top, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+                let _ = PostMessageW(Some(h), WM_RERENDER, WPARAM(0), LPARAM(0));
+                LRESULT(0)
+            }
+            WM_RERENDER => { app(manager::refresh); LRESULT(0) }
+            _ => DefWindowProcW(h, m, wp, lp),
+        }
+    }
+}
+
 unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match m {
         WM_ENGINE => { app(on_engine); LRESULT(0) }
@@ -656,7 +768,7 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
         WM_TRAY => {
             match lp.0 as u32 & 0xFFFF {
                 WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(None),
-                WM_LBUTTONUP => { app(|a| { let h = !a.hidden; set_hidden(a, h) }); }
+                WM_LBUTTONUP => { app(manager::open); }
                 _ => {}
             }
             LRESULT(0)

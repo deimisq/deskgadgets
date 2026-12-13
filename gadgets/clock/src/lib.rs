@@ -1,7 +1,7 @@
 use gadget_sdk::{host, json, ui::*, Value};
 
-gadget_sdk::gadget!(r#"{"id":"clock","name":"Reloj","version":"0.1.0","author":"DeskGadgets",
-  "description":"Hora y fecha","interval_ms":1000,"width":260,"permissions":[]}"#, update);
+gadget_sdk::gadget!(r#"{"id":"clock","name":"Reloj","version":"0.2.0","author":"DeskGadgets",
+  "description":"Hora y fecha","icon":"\uE823","interval_ms":1000,"width":260,"permissions":[]}"#, update);
 
 fn update() -> Value {
     let t = host::call("time.now", &json!({}));

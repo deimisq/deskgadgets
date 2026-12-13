@@ -1,5 +1,6 @@
 //! Draws a gadget's UI tree (JSON) with Direct2D/DirectWrite into a per-pixel-alpha layered window.
-//! Nodes: col, row, text, icon, bar, ring, spark, divider (see README.md).
+//! Nodes: col, row, box, scroll, text, icon, bar, ring, spark, divider, button, toggle (see README.md).
+//! Any node with an `action` string becomes clickable; the window reports it through `Surface::hit`.
 use serde_json::Value;
 use std::collections::HashMap;
 use windows::core::{Result, BOOL, HSTRING};
@@ -36,11 +37,35 @@ pub struct Surface {
     dc: HDC,
     bmp: HBITMAP,
     size: (i32, i32),
+    scale: f32,
+    hits: Vec<(D2D_RECT_F, String)>,
+    pub hover: Option<String>,
+    pub scroll: f32,
+    /// Fully opaque background (windows like the manager).
+    pub opaque: bool,
+}
+
+impl Surface {
+    /// Action under a point given in window pixels.
+    pub fn hit(&self, x: i32, y: i32) -> Option<String> {
+        let (x, y) = (x as f32 / self.scale, y as f32 / self.scale);
+        self.hits.iter().rev()
+            .find(|(r, _)| x >= r.left && x < r.right && y >= r.top && y < r.bottom)
+            .map(|(_, a)| a.clone())
+    }
+}
+
+/// Per-frame drawing state: hover highlight, scroll offset and the clickable areas found.
+struct Ctx {
+    hover: Option<String>,
+    scroll: f32,
+    clip: Option<D2D_RECT_F>,
+    hits: Vec<(D2D_RECT_F, String)>,
 }
 
 impl Default for Surface {
     fn default() -> Self {
-        Surface { rt: None, dc: unsafe { CreateCompatibleDC(None) }, bmp: HBITMAP::default(), size: (0, 0) }
+        Surface { rt: None, dc: unsafe { CreateCompatibleDC(None) }, bmp: HBITMAP::default(), size: (0, 0), scale: 1.0, hits: Vec::new(), hover: None, scroll: 0.0, opaque: false }
     }
 }
 
@@ -62,6 +87,10 @@ enum Kind {
     Ring { v: f32, color: C, label: Option<(IDWriteTextLayout, C)>, sub: Option<IDWriteTextLayout> },
     Spark(Vec<f32>, C),
     Divider,
+    Button { label: Option<IDWriteTextLayout>, icon: Option<IDWriteTextLayout>, cw: f32, style: String, selected: bool },
+    Toggle(bool),
+    Card,
+    Scroll(f32),
 }
 
 struct Item {
@@ -71,10 +100,11 @@ struct Item {
     h: f32,
     kind: Kind,
     kids: Vec<Item>,
+    action: Option<String>,
 }
 
 impl Item {
-    fn new(w: f32, h: f32, kind: Kind) -> Self { Item { x: 0.0, y: 0.0, w, h, kind, kids: Vec::new() } }
+    fn new(w: f32, h: f32, kind: Kind) -> Self { Item { x: 0.0, y: 0.0, w, h, kind, kids: Vec::new(), action: None } }
 }
 
 impl Renderer {
@@ -156,6 +186,12 @@ impl Renderer {
     }
 
     fn build(&mut self, n: &Value, avail: f32, stretch: bool) -> Result<Item> {
+        let mut it = self.build_inner(n, avail, stretch)?;
+        it.action = n["action"].as_str().map(str::to_string);
+        Ok(it)
+    }
+
+    fn build_inner(&mut self, n: &Value, avail: f32, stretch: bool) -> Result<Item> {
         let fixed = n["w"].as_f64().map(|v| v as f32);
         let avail = fixed.unwrap_or(avail).max(0.0);
         let f = |k: &str, d: f64| n[k].as_f64().unwrap_or(d) as f32;
@@ -237,6 +273,42 @@ impl Renderer {
                 }
                 it
             }
+            "button" => {
+                let style = n["style"].as_str().unwrap_or("ghost").to_string();
+                let tab = style == "tab";
+                let label = match n["label"].as_str() {
+                    Some(t) => Some(self.text(t, if tab { 13.0 } else { 12.5 }, 600, false, 10_000.0, false, "left")?),
+                    None => None,
+                };
+                let icon = match n["icon"].as_str() {
+                    Some(g) => Some(self.text(g, 13.0, 400, true, 10_000.0, false, "left")?),
+                    None => None,
+                };
+                let (lw, lh) = label.as_ref().map(|l| (l.1, l.2)).unwrap_or((0.0, 0.0));
+                let (iw, ih) = icon.as_ref().map(|l| (l.1, l.2)).unwrap_or((0.0, 0.0));
+                let cw = lw + iw + if lw > 0.0 && iw > 0.0 { 6.0 } else { 0.0 };
+                let (px, py) = if tab { (14.0, 8.0) } else { (12.0, 7.0) };
+                let w = fixed.unwrap_or(if n["stretch"] == true { avail } else { (cw + 2.0 * px).ceil() });
+                Item::new(w, (lh.max(ih) + 2.0 * py).ceil(), Kind::Button {
+                    label: label.map(|l| l.0), icon: icon.map(|l| l.0), cw, style, selected: n["selected"] == true,
+                })
+            }
+            "toggle" => Item::new(40.0, 22.0, Kind::Toggle(n["v"] == true)),
+            "box" => {
+                let pad = f("pad", 14.0);
+                let inner = serde_json::json!({"t":"col","gap":n["gap"].as_f64().unwrap_or(8.0),"children":n["children"]});
+                let mut k = self.build(&inner, avail - 2.0 * pad, true)?;
+                (k.x, k.y) = (pad, pad);
+                let mut it = Item::new(avail, k.h + 2.0 * pad, Kind::Card);
+                it.kids.push(k);
+                it
+            }
+            "scroll" => {
+                let k = self.build(&n["child"], avail - 10.0, true)?;
+                let mut it = Item::new(avail, f("h", 400.0).min(k.h), Kind::Scroll(k.h));
+                it.kids.push(k);
+                it
+            }
             _ => Item::new(0.0, 0.0, Kind::Group),
         })
     }
@@ -283,8 +355,10 @@ impl Renderer {
             rt.SetDpi(96.0 * scale, 96.0 * scale);
             rt.BeginDraw();
             rt.Clear(Some(&rgba(0, 0, 0, 0.0)));
-            self.background(&rt, width, height).map_err(|e| ctx(e, "bg"))?;
-            self.draw(&rt, &root, PAD, PAD).map_err(|e| ctx(e, "draw"))?;
+            self.background(&rt, width, height, if s.opaque { 1.0 } else { 0.97 }).map_err(|e| ctx(e, "bg"))?;
+            let mut c = Ctx { hover: s.hover.clone(), scroll: s.scroll, clip: None, hits: Vec::new() };
+            self.draw(&rt, &root, PAD, PAD, &mut c).map_err(|e| ctx(e, "draw"))?;
+            (s.scroll, s.hits, s.scale) = (c.scroll, c.hits, scale);
             if rt.EndDraw(None, None).is_err() {
                 s.rt = None; // device lost: recreate on next frame
                 return Ok(());
@@ -295,12 +369,12 @@ impl Renderer {
         Ok(())
     }
 
-    fn background(&self, rt: &ID2D1DCRenderTarget, w: f32, h: f32) -> Result<()> {
+    fn background(&self, rt: &ID2D1DCRenderTarget, w: f32, h: f32, alpha: f32) -> Result<()> {
         unsafe {
             let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: 0.5, top: 0.5, right: w - 0.5, bottom: h - 0.5 }, radiusX: RADIUS, radiusY: RADIUS };
             let stops = [
-                D2D1_GRADIENT_STOP { position: 0.0, color: rgba(38, 40, 48, 0.97) },
-                D2D1_GRADIENT_STOP { position: 1.0, color: rgba(20, 21, 26, 0.97) },
+                D2D1_GRADIENT_STOP { position: 0.0, color: rgba(38, 40, 48, alpha) },
+                D2D1_GRADIENT_STOP { position: 1.0, color: rgba(20, 21, 26, alpha) },
             ];
             let sc = rt.CreateGradientStopCollection(&stops, D2D1_GAMMA_2_2, D2D1_EXTEND_MODE_CLAMP)?;
             let g = rt.CreateLinearGradientBrush(
@@ -312,12 +386,75 @@ impl Renderer {
         Ok(())
     }
 
-    fn draw(&self, rt: &ID2D1DCRenderTarget, it: &Item, ox: f32, oy: f32) -> Result<()> {
+    fn draw(&self, rt: &ID2D1DCRenderTarget, it: &Item, ox: f32, oy: f32, cx_: &mut Ctx) -> Result<()> {
         let (x, y) = (ox + it.x, oy + it.y);
         let brush = |c: &C| unsafe { rt.CreateSolidColorBrush(c, None) };
+        let hovered = it.action.is_some() && it.action == cx_.hover;
+        if let Some(a) = &it.action {
+            let mut r = D2D_RECT_F { left: x, top: y, right: x + it.w, bottom: y + it.h };
+            if let Some(c) = cx_.clip {
+                r = D2D_RECT_F { left: r.left.max(c.left), top: r.top.max(c.top), right: r.right.min(c.right), bottom: r.bottom.min(c.bottom) };
+            }
+            if r.right > r.left && r.bottom > r.top {
+                cx_.hits.push((r, a.clone()));
+            }
+        }
         unsafe {
             match &it.kind {
                 Kind::Group => {}
+                Kind::Card => {
+                    let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: x, top: y, right: x + it.w, bottom: y + it.h }, radiusX: 12.0, radiusY: 12.0 };
+                    rt.FillRoundedRectangle(&rr, &brush(&rgba(255, 255, 255, if hovered { 0.07 } else { 0.045 }))?);
+                    rt.DrawRoundedRectangle(&rr, &brush(&rgba(255, 255, 255, 0.06))?, 1.0, None);
+                }
+                Kind::Button { label, icon, cw, style, selected } => {
+                    let (bg, fg) = match style.as_str() {
+                        "primary" => (lighten(self.accent, if hovered { 0.18 } else { 0.0 }), rgba(12, 13, 17, 1.0)),
+                        "danger" => (rgba(255, 90, 95, if hovered { 0.28 } else { 0.16 }), self.color(&"bad".into(), "")),
+                        "tab" => (rgba(255, 255, 255, if *selected { 0.12 } else if hovered { 0.06 } else { 0.0 }),
+                                  self.color(&(if *selected { "fg" } else { "dim" }).into(), "")),
+                        "disabled" => (rgba(255, 255, 255, 0.04), self.color(&"faint".into(), "")),
+                        _ if *selected => (self.accent, rgba(12, 13, 17, 1.0)),
+                        _ => (rgba(255, 255, 255, if hovered { 0.13 } else { 0.07 }), self.color(&"fg".into(), "")),
+                    };
+                    let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: x, top: y, right: x + it.w, bottom: y + it.h }, radiusX: 8.0, radiusY: 8.0 };
+                    rt.FillRoundedRectangle(&rr, &brush(&bg)?);
+                    let fb = brush(&fg)?;
+                    let mut tx = x + (it.w - cw) / 2.0;
+                    for l in [icon, label].into_iter().flatten() {
+                        let mut m = DWRITE_TEXT_METRICS::default();
+                        l.GetMetrics(&mut m)?;
+                        rt.DrawTextLayout(pt(tx, y + (it.h - m.height) / 2.0), l, &fb, D2D1_DRAW_TEXT_OPTIONS_NONE);
+                        tx += m.widthIncludingTrailingWhitespace + 6.0;
+                    }
+                }
+                Kind::Toggle(on) => {
+                    let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: x, top: y, right: x + it.w, bottom: y + it.h }, radiusX: it.h / 2.0, radiusY: it.h / 2.0 };
+                    rt.FillRoundedRectangle(&rr, &brush(&if *on { self.accent } else { rgba(255, 255, 255, if hovered { 0.22 } else { 0.15 }) })?);
+                    let kx = if *on { x + it.w - it.h / 2.0 } else { x + it.h / 2.0 };
+                    let knob = D2D1_ELLIPSE { point: pt(kx, y + it.h / 2.0), radiusX: it.h / 2.0 - 3.0, radiusY: it.h / 2.0 - 3.0 };
+                    rt.FillEllipse(&knob, &brush(&if *on { rgba(255, 255, 255, 1.0) } else { rgba(208, 208, 216, 1.0) })?);
+                }
+                Kind::Scroll(content) => {
+                    let max = (content - it.h).max(0.0);
+                    cx_.scroll = cx_.scroll.clamp(0.0, max);
+                    let clip = D2D_RECT_F { left: x, top: y, right: x + it.w, bottom: y + it.h };
+                    rt.PushAxisAlignedClip(&clip, D2D1_ANTIALIAS_MODE_ALIASED);
+                    let prev = cx_.clip.replace(clip);
+                    let sc = cx_.scroll;
+                    for k in &it.kids {
+                        self.draw(rt, k, x, y - sc, cx_)?;
+                    }
+                    cx_.clip = prev;
+                    rt.PopAxisAlignedClip();
+                    if max > 0.0 {
+                        let th = (it.h * it.h / content).max(24.0);
+                        let ty = y + (it.h - th) * sc / max;
+                        let rr = D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: x + it.w - 4.0, top: ty, right: x + it.w, bottom: ty + th }, radiusX: 2.0, radiusY: 2.0 };
+                        rt.FillRoundedRectangle(&rr, &brush(&rgba(255, 255, 255, 0.18))?);
+                    }
+                    return Ok(());
+                }
                 Kind::Text(l, c) => rt.DrawTextLayout(pt(x, y), l, &brush(c)?, D2D1_DRAW_TEXT_OPTIONS_NONE),
                 Kind::Bar(v, c) => {
                     let r = it.h / 2.0;
@@ -398,7 +535,7 @@ impl Renderer {
             }
         }
         for k in &it.kids {
-            self.draw(rt, k, x, y)?;
+            self.draw(rt, k, x, y, cx_)?;
         }
         Ok(())
     }
@@ -406,6 +543,10 @@ impl Renderer {
 
 fn pt(x: f32, y: f32) -> windows_numerics::Vector2 {
     windows_numerics::Vector2 { x, y }
+}
+
+fn lighten(c: C, k: f32) -> C {
+    C { r: c.r + (1.0 - c.r) * k, g: c.g + (1.0 - c.g) * k, b: c.b + (1.0 - c.b) * k, a: c.a }
 }
 
 fn ctx(e: windows::core::Error, what: &str) -> windows::core::Error {
@@ -429,6 +570,9 @@ fn accent_color() -> C {
         return rgba(79, 195, 247, 1.0);
     }
     let c = rgba((argb >> 16) as u8, (argb >> 8) as u8, argb as u8, 1.0);
+    if c.r.max(c.g).max(c.b) - c.r.min(c.g).min(c.b) < 0.2 {
+        return rgba(79, 195, 247, 1.0); // greyish system accent: use the brand blue instead
+    }
     let lum = 0.2126 * c.r + 0.7152 * c.g + 0.0722 * c.b;
     let k = if lum < 0.45 { 0.45 } else { 0.0 };
     C { r: c.r + (1.0 - c.r) * k, g: c.g + (1.0 - c.g) * k, b: c.b + (1.0 - c.b) * k, a: 1.0 }

@@ -1,24 +1,25 @@
-﻿# DeskGadgets
+# DeskGadgets
 
-Gadgets de escritorio para Windows, ligeros y de cÃ³digo abierto. El anfitriÃ³n es una aplicaciÃ³n nativa en Rust que dibuja con Direct2D/DirectWrite sobre ventanas con transparencia por pÃ­xel. Los gadgets son plugins de **WebAssembly** aislados en un sandbox: un Ãºnico archivo `.wasm` que se instala, se actualiza y se quita sin tocar el anfitriÃ³n.
+Gadgets de escritorio para Windows, ligeros y de código abierto. El anfitrión es una aplicación nativa en Rust que dibuja con Direct2D/DirectWrite sobre ventanas con transparencia por píxel. Los gadgets son plugins de **WebAssembly** aislados en un sandbox: un único archivo `.wasm` que se instala, se actualiza y se quita sin tocar el anfitrión.
 
-Incluye tres gadgets de serie: **Reloj**, **Sistema** (CPU, RAM, discos, red, tiempo encendido) y **Logitech** (baterÃ­a y estado de tus dispositivos vÃ­a G HUB).
+Incluye tres gadgets de serie: **Reloj**, **Sistema** (CPU, RAM, discos, red, tiempo encendido) y **Logitech** (batería y estado de tus dispositivos vía G HUB).
 
-## CaracterÃ­sticas
+## Características
 
-- AnfitriÃ³n nativo y pequeÃ±o (Rust + Direct2D), sin navegador embebido ni runtime pesado.
-- Gadgets en WebAssembly (intÃ©rprete `wasmi`) con lÃ­mites de CPU y memoria.
-- Interfaz declarativa: el gadget devuelve un Ã¡rbol JSON y el anfitriÃ³n lo dibuja (columnas, filas, texto, iconos, barras, anillos, grÃ¡ficas).
+- Anfitrión nativo y pequeño (Rust + Direct2D), sin navegador embebido ni runtime pesado.
+- Gadgets en WebAssembly (intérprete `wasmi`) con límites de CPU y memoria.
+- Interfaz declarativa: el gadget devuelve un árbol JSON y el anfitrión lo dibuja (columnas, filas, texto, iconos, barras, anillos, gráficas).
 - Escribe gadgets en Rust (con el SDK incluido) o en cualquier lenguaje que compile a Wasm.
-- GalerÃ­a en lÃ­nea con descarga solo por HTTPS y verificaciÃ³n SHA-256.
+- Galería en línea con descarga solo por HTTPS y verificación SHA-256.
 - Permisos declarados en el manifiesto y confirmados por el usuario al instalar.
-- Soporte multimonitor, DPI por monitor, color de acento de Windows, posiciÃ³n recordada por gadget.
-- Icono en la bandeja, inicio con Windows opcional, instancia Ãºnica.
+- Soporte multimonitor, DPI por monitor, color de acento de Windows, posición recordada por gadget.
+- Icono en la bandeja, inicio con Windows opcional, instancia única.
+- «Centro de gadgets»: ventana de gestión propia (instalar, activar, colocar y desinstalar gadgets) dibujada con el mismo motor que los gadgets.
 
 ## Requisitos
 
 - Windows 10 u 11.
-- Para el gadget Logitech: Logitech G HUB instalado y en ejecuciÃ³n.
+- Para el gadget Logitech: Logitech G HUB instalado y en ejecución.
 - Para compilar: Rust (rustup) y PowerShell.
 
 ## Compilar
@@ -28,31 +29,42 @@ rustup target add wasm32-unknown-unknown
 ./build.ps1
 ```
 
-`build.ps1` compila los gadgets (`gadgets/*`) a Wasm, los incluye en el anfitriÃ³n (`host/bundled/`), compila el anfitriÃ³n y deja todo en `dist/`:
+`build.ps1` compila los gadgets (`gadgets/*`) a Wasm, los incluye en el anfitrión (`host/bundled/`), compila el anfitrión y deja todo en `dist/`:
 
 - `dist/DeskGadgets.exe`
 - `dist/<gadget>.wasm` (uno por gadget)
-- `registry/index.json` actualizado (ver [Publicar](#publicar-en-la-galerÃ­a))
+- `registry/index.json` actualizado (ver [Publicar](#publicar-en-la-galería))
 
-ParÃ¡metros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.1.0`.
+Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.2.0`.
 
 ## Uso
 
-1. Ejecuta `DeskGadgets.exe`. En el primer arranque se instalan los gadgets incluidos.
-2. Aparece un icono en la bandeja del sistema. Clic izquierdo: ocultar/mostrar todos los gadgets. Clic derecho: menÃº general.
-3. Clic derecho sobre un gadget: menÃº del gadget. **Arrastra** desde cualquier punto del gadget para moverlo; la posiciÃ³n se guarda por monitor.
+1. Ejecuta `DeskGadgets.exe`. En el primer arranque se instalan los gadgets incluidos y se abre automáticamente el **Centro de gadgets**.
+2. Aparece un icono en la bandeja del sistema. **Clic izquierdo**: abre el Centro de gadgets (también con la entrada **Abrir DeskGadgets** del menú de la bandeja, que se abre con clic derecho).
+3. Clic derecho sobre un gadget: menú del gadget. **Arrastra** desde cualquier punto del gadget para moverlo; la posición se guarda por monitor.
 
-MenÃº de un gadget:
+El icono de la aplicación va incrustado en el `.exe` (`host/app.rc`, `host/assets/icon.ico`; se puede regenerar con `host/assets/gen_icon.py`).
 
-- **Siempre encima**: activado, el gadget queda sobre las demÃ¡s ventanas. Desactivado (modo escritorio), queda al fondo, bajo todas las ventanas.
+### Centro de gadgets
+
+Ventana de gestión de la propia aplicación. Se cierra con **Esc** o con la **X**; se arrastra desde cualquier zona que no sea clicable. Tiene tres pestañas:
+
+- **Instalados**: una tarjeta por gadget con su nombre, versión, autor, descripción y los **permisos** que solicita. Cada tarjeta ofrece el interruptor de activar/desactivar, el interruptor **Siempre encima**, los botones de **monitor** (uno por pantalla, si hay más de una), **Recolocar** y **Desinstalar**.
+- **Galería**: carga el índice en línea e **instala** o **actualiza** gadgets con un clic (con la confirmación de permisos habitual).
+- **Ajustes**: **Iniciar con Windows**, **Ocultar gadgets**, **Instalar desde archivo**, **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
+
+Menú de un gadget (clic derecho sobre él):
+
+- **Siempre encima**: activado, el gadget queda sobre las demás ventanas. Desactivado (modo escritorio), queda al fondo, bajo todas las ventanas.
 - **Mostrar en**: elige el monitor.
-- **Quitar del escritorio**: lo desactiva (se puede reactivar desde *Gadgets*).
+- **Quitar del escritorio**: lo desactiva (se puede reactivar desde el Centro de gadgets o *Gadgets*).
 
-MenÃº de la bandeja:
+Menú de la bandeja:
 
+- **Abrir DeskGadgets**: abre el Centro de gadgets (entrada predeterminada).
 - **Gadgets**: activar/desactivar cada gadget instalado.
-- **GalerÃ­a en lÃ­nea**: cargar el Ã­ndice, instalar o actualizar.
-- **Instalar desde archivoâ€¦**: instala un `.wasm` local.
+- **Galería en línea**: cargar el índice, instalar o actualizar.
+- **Instalar desde archivo…**: instala un `.wasm` local.
 - **Desinstalar**, **Abrir carpeta de gadgets**, **Actualizar ahora**, **Ocultar/Mostrar gadgets**, **Iniciar con Windows**, **Salir**.
 
 Archivos de datos en `%APPDATA%\DeskGadgets\`:
@@ -61,15 +73,15 @@ Archivos de datos en `%APPDATA%\DeskGadgets\`:
 |------|-----------|
 | `gadgets\*.wasm` | Gadgets instalados (`<id>.wasm`) |
 | `config.json` | `registry_url`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y` |
-| `log.txt` | Registro del anfitriÃ³n (errores de dibujo), Ãºtil al desarrollar |
+| `log.txt` | Registro del anfitrión (errores de dibujo), útil al desarrollar |
 
-Para usar tu propia galerÃ­a, cambia `registry_url` en `config.json`. El valor por defecto apunta a `https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/index.json`; sustituye `OWNER` por el usuario/organizaciÃ³n de tu repositorio (compilado en `host/src/main.rs`).
+Para usar tu propia galería, cambia `registry_url` en `config.json`. El valor por defecto apunta a `https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/index.json`; sustituye `OWNER` por el usuario/organización de tu repositorio (compilado en `host/src/main.rs`).
 
 ## Crear tu propio gadget
 
-Un gadget es un mÃ³dulo Wasm que exporta `update()`. El anfitriÃ³n lo llama cada `interval_ms`; el gadget pide datos al anfitriÃ³n y devuelve un Ã¡rbol de UI en JSON.
+Un gadget es un módulo Wasm que exporta `update()`. El anfitrión lo llama cada `interval_ms`; el gadget pide datos al anfitrión y devuelve un árbol de UI en JSON.
 
-### Ejemplo mÃ­nimo en Rust
+### Ejemplo mínimo en Rust
 
 `Cargo.toml`:
 
@@ -115,49 +127,50 @@ cargo build --release --target wasm32-unknown-unknown
 # resultado: target/wasm32-unknown-unknown/release/gadget_hola.wasm
 ```
 
-InstÃ¡lalo con **Instalar desde archivoâ€¦** o copiÃ¡ndolo a `%APPDATA%\DeskGadgets\gadgets\` (el id del manifiesto da el nombre del archivo al instalar desde el menÃº). Para que `build.ps1` lo incluya, colÃ³calo en `gadgets/<nombre>/` como paquete `gadget-<nombre>`.
+Instálalo con **Instalar desde archivo…** o copiándolo a `%APPDATA%\DeskGadgets\gadgets\` (el id del manifiesto da el nombre del archivo al instalar desde el menú). Para que `build.ps1` lo incluya, colócalo en `gadgets/<nombre>/` como paquete `gadget-<nombre>`.
 
-La macro `gadget!` incrusta el manifiesto en la secciÃ³n personalizada `gadget` del Wasm y exporta `update`. El SDK ofrece `host::call`, `host::log` y los constructores `ui::{col, row, text, styled, icon, bar, ring, spark, divider, with, level_color}`. Los nodos son JSON plano: tambiÃ©n puedes escribirlos a mano.
+La macro `gadget!` incrusta el manifiesto en la sección personalizada `gadget` del Wasm y exporta `update`. El SDK ofrece `host::call`, `host::log` y los constructores `ui::{col, row, text, styled, icon, bar, ring, spark, divider, with, level_color}`. Los nodos son JSON plano: también puedes escribirlos a mano.
 
 ### Referencia de la ABI
 
-Para implementar gadgets en otros lenguajes. El mÃ³dulo debe **exportar** `memory` y `update`, e **importar** del mÃ³dulo `host`:
+Para implementar gadgets en otros lenguajes. El módulo debe **exportar** `memory` y `update`, e **importar** del módulo `host`:
 
-| Import (`host`) | Firma Wasm | DescripciÃ³n |
+| Import (`host`) | Firma Wasm | Descripción |
 |-----------------|-----------|-------------|
-| `call` | `(method_ptr, method_len, args_ptr, args_len) -> result_len` (i32) | Invoca una capacidad. `method` es texto UTF-8, `args` es JSON (si no es vÃ¡lido se toma como `null`). El resultado JSON queda pendiente; devuelve su longitud en bytes. |
+| `call` | `(method_ptr, method_len, args_ptr, args_len) -> result_len` (i32) | Invoca una capacidad. `method` es texto UTF-8, `args` es JSON (si no es válido se toma como `null`). El resultado JSON queda pendiente; devuelve su longitud en bytes. |
 | `take` | `(dst_ptr)` | Copia el resultado pendiente a `dst_ptr` y lo descarta. Reserva `result_len` bytes antes de llamar. |
-| `ui` | `(ptr, len)` | EnvÃ­a el Ã¡rbol de UI (JSON UTF-8). MÃ¡ximo 1 MiB; si excede, se ignora. |
+| `ui` | `(ptr, len)` | Envía el árbol de UI (JSON UTF-8). Máximo 1 MiB; si excede, se ignora. |
 
-| Export | Firma | DescripciÃ³n |
+| Export | Firma | Descripción |
 |--------|-------|-------------|
 | `update` | `() -> ()` | Se llama cada `interval_ms`; debe llamar a `host.ui` una vez. |
-| `memory` | memoria | Necesaria para que el anfitriÃ³n lea y escriba. |
+| `memory` | memoria | Necesaria para que el anfitrión lea y escriba. |
 
-Flujo tÃ­pico en `update`: `call` â†’ reservar `result_len` bytes â†’ `take` â†’ analizar JSON â†’ construir el Ã¡rbol â†’ `ui`.
+Flujo típico en `update`: `call` → reservar `result_len` bytes → `take` → analizar JSON → construir el árbol → `ui`.
 
-LÃ­mites por instancia:
+Límites por instancia:
 
 - **Combustible**: 200 000 000 unidades por llamada a `update` (corta bucles infinitos).
 - **Memoria**: 64 MiB.
-- Si `update` falla (trap, combustible agotado), el gadget se marca como roto, se muestra un error y no se vuelve a llamar hasta recargar. Si no se llama a `ui`, se muestra Â«El gadget no devolviÃ³ nadaÂ»; si el JSON es invÃ¡lido, Â«UI invÃ¡lidaÂ».
+- Si `update` falla (trap, combustible agotado), el gadget se marca como roto, se muestra un error y no se vuelve a llamar hasta recargar. Si no se llama a `ui`, se muestra «El gadget no devolvió nada»; si el JSON es inválido, «UI inválida».
 
 ### Manifiesto
 
-JSON en la secciÃ³n personalizada `gadget` del archivo `.wasm`.
+JSON en la sección personalizada `gadget` del archivo `.wasm`.
 
-| Campo | Tipo | Por defecto | DescripciÃ³n |
+| Campo | Tipo | Por defecto | Descripción |
 |-------|------|-------------|-------------|
-| `id` | texto | (obligatorio) | 1â€“64 caracteres: `a-z`, `0-9`, `-`, `_`. Nombre de archivo al instalar. |
+| `id` | texto | (obligatorio) | 1–64 caracteres: `a-z`, `0-9`, `-`, `_`. Nombre de archivo al instalar. |
 | `name` | texto | (obligatorio) | Nombre visible. |
-| `version` | texto | (obligatorio) | VersiÃ³n (se compara con la galerÃ­a). |
+| `version` | texto | (obligatorio) | Versión (se compara con la galería). |
 | `author` | texto | `""` | Autor. |
 | `description` | texto | `""` | Se muestra al instalar. |
-| `interval_ms` | entero | `2000` | Periodo de `update`; se limita a 250â€“3 600 000. |
-| `width` | nÃºmero | `280` | Ancho en DIPs; se limita a 120â€“640. |
+| `interval_ms` | entero | `2000` | Periodo de `update`; se limita a 250–3 600 000. |
+| `width` | número | `280` | Ancho en DIPs; se limita a 120–640. |
 | `permissions` | lista | `[]` | Permisos solicitados; uno desconocido invalida el paquete. |
+| `icon` | texto | `""` | Opcional. Glifo de Segoe Fluent Icons (p. ej. `"\uE772"`) que se muestra en el Centro de gadgets y en la galería. |
 
-### MÃ©todos del anfitriÃ³n (`host.call`)
+### Métodos del anfitrión (`host.call`)
 
 Los errores devuelven `{"error": "..."}`.
 
@@ -178,11 +191,11 @@ Los errores devuelven `{"error": "..."}`.
  "net_down":10240.0,"net_up":2048.0,"uptime_s":90061}
 ```
 
-`cpu` en 0â€“100; memoria y discos en bytes (solo discos fijos); `net_down`/`net_up` en bytes por segundo (solo adaptadores fÃ­sicos); la primera muestra de red/CPU puede dar 0.
+`cpu` en 0–100; memoria y discos en bytes (solo discos fijos); `net_down`/`net_up` en bytes por segundo (solo adaptadores físicos); la primera muestra de red/CPU puede dar 0.
 
 **`logitech.get`** (permiso `logitech`). Argumento `{"path": "/..."}` (debe empezar por `/`, menos de 200 caracteres). Hace un GET de solo lectura al agente local de G HUB y devuelve su `payload`; `null` si la ruta no existe para ese dispositivo; `{"error":"G HUB no disponible"}` si no se puede conectar. Rutas usadas por el gadget incluido: `/devices/list` y `/battery/<id>/state`.
 
-**`log`** (sin permiso). Acepta un texto; actualmente el anfitriÃ³n lo descarta.
+**`log`** (sin permiso). Acepta un texto; actualmente el anfitrión lo descarta.
 
 ### Permisos
 
@@ -191,30 +204,36 @@ Los errores devuelven `{"error": "..."}`.
 | `system` | Leer uso de CPU, memoria, discos y red | `system.stats` |
 | `logitech` | Leer tus dispositivos Logitech desde G HUB | `logitech.get` |
 
-`time.*` y `log` no requieren permiso. Llamar a un mÃ©todo sin su permiso devuelve un error.
+`time.*` y `log` no requieren permiso. Llamar a un método sin su permiso devuelve un error.
 
 ### Nodos de UI
 
-Todo nodo es un objeto con `"t"` (tipo). El gadget se dibuja con 16 de margen interior. El nodo raÃ­z suele ser `col`.
+Todo nodo es un objeto con `"t"` (tipo). El gadget se dibuja con 16 de margen interior. El nodo raíz suele ser `col`.
 
 | Tipo | Propiedades | Notas |
 |------|-------------|-------|
-| `col` | `children`, `gap` (6) | Apila en vertical. `margin_top` de un hijo aÃ±ade espacio previo. |
+| `col` | `children`, `gap` (6) | Apila en vertical. `margin_top` de un hijo añade espacio previo. |
 | `row` | `children`, `gap` (8) | Horizontal, centrado vertical. Los hijos con `flex` reparten el espacio libre; `bar`, `spark` y `col` tienen `flex` 1 por defecto. |
-| `text` | `v`, `size` (13), `weight` (400; 100â€“900), `color` (`fg`), `align` (`left`/`center`/`right`), `wrap` (false) | Sin `wrap`, el texto largo se recorta con Â«â€¦Â». |
-| `icon` | igual que `text`, `size` 16 | Glifo de Segoe Fluent Icons (o Segoe MDL2 Assets), p. ej. `"î¥¢"`. Con `w` fijo se centra. |
-| `bar` | `v` (0â€“1), `h` (6), `color` (`accent`) | Barra de progreso. |
-| `ring` | `v` (0â€“1), `size` (56), `color` (`accent`), `label`, `sub`, `label_color` (`fg`) | Anillo con texto central y texto secundario. |
-| `spark` | `values` (lista de 0â€“1, mÃ¡s antiguo primero), `h` (32), `color` (`accent`) | GrÃ¡fica de lÃ­nea con relleno; necesita 2 valores o mÃ¡s. |
-| `divider` | â€” | LÃ­nea fina de 1 px. |
+| `text` | `v`, `size` (13), `weight` (400; 100–900), `color` (`fg`), `align` (`left`/`center`/`right`), `wrap` (false) | Sin `wrap`, el texto largo se recorta con «…». |
+| `icon` | igual que `text`, `size` 16 | Glifo de Segoe Fluent Icons (o Segoe MDL2 Assets), p. ej. `""`. Con `w` fijo se centra. |
+| `bar` | `v` (0–1), `h` (6), `color` (`accent`) | Barra de progreso. |
+| `ring` | `v` (0–1), `size` (56), `color` (`accent`), `label`, `sub`, `label_color` (`fg`) | Anillo con texto central y texto secundario. |
+| `spark` | `values` (lista de 0–1, más antiguo primero), `h` (32), `color` (`accent`) | Gráfica de línea con relleno; necesita 2 valores o más. |
+| `divider` | — | Línea fina de 1 px. |
+| `box` | `children`, `gap` (8), `pad` (14) | Tarjeta con relleno `pad` que apila sus hijos en vertical. |
+| `scroll` | `h` (400), `child` | Área con desplazamiento vertical de altura máxima `h` que contiene un único nodo `child`. |
+| `button` | `label`, `icon`, `style` (`ghost`), `selected`, `stretch`, `w` | `style`: `primary`, `ghost`, `danger`, `tab` o `disabled`. `stretch` ocupa todo el ancho disponible; `w` fija el ancho. |
+| `toggle` | `v` (false) | Interruptor activado/desactivado (40×22). |
 
-Propiedades comunes: `w` (ancho fijo), `flex` (peso dentro de `row`), `margin_top` (dentro de `col`).
+Propiedades comunes: `w` (ancho fijo), `flex` (peso dentro de `row`), `margin_top` (dentro de `col`), `action` (texto que hace clicable cualquier nodo).
+
+**Importante:** en la v0.2.0 los clics solo se gestionan en la ventana propia del Centro de gadgets (`box`, `scroll`, `button`, `toggle` y `action` se usan ahí). Las ventanas de los gadgets **no reciben clics todavía**, así que los gadgets no deben depender de `action`.
 
 Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `warn`, `bad`, `track`, o `#RRGGBB` / `#RRGGBBAA`.
 
-## Publicar en la galerÃ­a
+## Publicar en la galería
 
-1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.1.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
+1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.2.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
 2. `registry/index.json` es una lista de entradas (el script lo genera):
 
 ```json
@@ -224,29 +243,33 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
     "name": "Hola",
     "version": "0.1.0",
     "author": "yo",
-    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.1.0/hola.wasm",
-    "sha256": "<hash SHA-256 del .wasm en minÃºsculas>"
+    "description": "Hora actual",
+    "icon": "\uE823",
+    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.2.0/hola.wasm",
+    "sha256": "<hash SHA-256 del .wasm en minúsculas>"
   }
 ]
 ```
 
-3. Calcula el hash con `Get-FileHash dist/hola.wasm -Algorithm SHA256` y confirma el Ã­ndice en el repositorio. El anfitriÃ³n comprueba que el hash coincide y que el `id` del paquete es el de la entrada; si la versiÃ³n de la galerÃ­a difiere de la instalada, ofrece **actualizar**.
+Los campos `description` e `icon` son opcionales: se muestran en la pestaña Galería del Centro de gadgets (`icon` es un glifo de Segoe Fluent Icons).
+
+3. Calcula el hash con `Get-FileHash dist/hola.wasm -Algorithm SHA256` y confirma el índice en el repositorio. El anfitrión comprueba que el hash coincide y que el `id` del paquete es el de la entrada; si la versión de la galería difiere de la instalada, ofrece **actualizar**.
 
 ## Seguridad
 
 - **Sandbox**: los gadgets solo acceden al exterior mediante `host.call`; no tienen archivos, red ni procesos propios.
-- **LÃ­mites**: combustible por llamada (200 M) y memoria mÃ¡xima (64 MiB); UI limitada a 1 MiB.
-- **Permisos**: se declaran en el manifiesto y el anfitriÃ³n muestra autor y permisos para confirmar antes de instalar. Un mÃ©todo sin permiso declarado devuelve error.
-- **ValidaciÃ³n**: el manifiesto se valida (id restringido, permisos conocidos, lÃ­mites de intervalo y ancho) antes de usar el paquete.
-- **Descargas**: solo `https://`, con verificaciÃ³n de SHA-256 e id frente al Ã­ndice.
-- Instala Ãºnicamente gadgets de fuentes en las que confÃ­es.
+- **Límites**: combustible por llamada (200 M) y memoria máxima (64 MiB); UI limitada a 1 MiB.
+- **Permisos**: se declaran en el manifiesto y el anfitrión muestra autor y permisos para confirmar antes de instalar. Un método sin permiso declarado devuelve error.
+- **Validación**: el manifiesto se valida (id restringido, permisos conocidos, límites de intervalo y ancho) antes de usar el paquete.
+- **Descargas**: solo `https://`, con verificación de SHA-256 e id frente al índice.
+- Instala únicamente gadgets de fuentes en las que confíes.
 
 ## Limitaciones conocidas
 
-- **Win+D** oculta los gadgets en modo escritorio (sin Â«Siempre encimaÂ»).
+- **Win+D** oculta los gadgets en modo escritorio (sin «Siempre encima»).
 - Logitech: solo ve dispositivos visibles para **G HUB**, no para Logi Options+.
-- La API websocket de G HUB no estÃ¡ documentada y puede cambiar sin aviso.
-- Los gadgets aÃºn no admiten interacciÃ³n con clics (clic derecho abre el menÃº y arrastrar mueve la ventana).
+- La API websocket de G HUB no está documentada y puede cambiar sin aviso.
+- Los gadgets aún no admiten interacción con clics (clic derecho abre el menú y arrastrar mueve la ventana); `action` solo funciona en el Centro de gadgets.
 
 ## Licencia
 
@@ -259,9 +282,9 @@ MIT.
 **DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/RAM/disks/network/uptime) and Logitech (battery and status through G HUB, which must be installed).
 
 - **Build**: `rustup target add wasm32-unknown-unknown`, then `./build.ps1`. Output goes to `dist/`.
-- **Use**: tray icon (left click toggles gadgets, right click opens the menu); right-click a gadget for "Siempre encima" (always on top vs. desktop mode) and "Mostrar en" (monitor); drag to move. Config lives in `%APPDATA%\DeskGadgets\config.json`.
-- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`). In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
-- **Gallery**: attach the `.wasm` to a GitHub release and add `{id, name, version, author, url, sha256}` to `registry/index.json`.
+- **Use**: tray icon (left click opens the "Centro de gadgets" management window, also opened automatically on first run; right click opens the menu); right-click a gadget for "Siempre encima" (always on top vs. desktop mode) and "Mostrar en" (monitor); drag to move. Config lives in `%APPDATA%\DeskGadgets\config.json`.
+- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property, which in v0.2.0 only work inside the app's own Centro de gadgets window). In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
+- **Gallery**: attach the `.wasm` to a GitHub release and add `{id, name, version, author, url, sha256}` (optional `description` and `icon`) to `registry/index.json`.
 - **Security**: Wasm sandbox, 200M fuel per update, 64 MiB memory cap, install-time permission prompt, HTTPS-only downloads with SHA-256 check.
-- **Known limitations**: Win+D hides gadgets in desktop mode; only devices visible to G HUB (not Logi Options+); the G HUB websocket API is undocumented and may change; gadgets have no click interaction yet.
+- **Known limitations**: Win+D hides gadgets in desktop mode; only devices visible to G HUB (not Logi Options+); the G HUB websocket API is undocumented and may change; gadgets have no click interaction yet (`action` is only handled in the Centro de gadgets).
 - **License**: MIT.

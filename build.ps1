@@ -1,6 +1,6 @@
 # Builds the gadgets (wasm), bundles them into the app and writes dist/ + registry/index.json.
 # Usage: ./build.ps1 [-Owner tu-usuario-github] [-Tag v0.1.0]
-param([string]$Owner = "deimisq", [string]$Tag = "v0.1.0")
+param([string]$Owner = "deimisq", [string]$Tag = "v0.2.0")
 $ErrorActionPreference = "Continue"  # cargo writes progress to stderr; failures are checked via $LASTEXITCODE
 Set-Location $PSScriptRoot
 
@@ -24,7 +24,7 @@ $index = foreach ($g in $gadgets) {
     $src = Get-Content "gadgets/$g/src/lib.rs" -Raw
     $m = [regex]::Match($src, 'gadget!\(r#"(.*?)"#', 'Singleline').Groups[1].Value | ConvertFrom-Json
     [ordered]@{
-        id = $m.id; name = $m.name; version = $m.version; author = $m.author
+        id = $m.id; name = $m.name; version = $m.version; author = $m.author; description = $m.description; icon = $m.icon
         url = "https://github.com/$Owner/deskgadgets/releases/download/$Tag/$g.wasm"
         sha256 = (Get-FileHash "dist/$g.wasm" -Algorithm SHA256).Hash.ToLower()
     }
