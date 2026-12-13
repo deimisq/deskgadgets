@@ -22,11 +22,11 @@
     {
         "id":  "system",
         "name":  "Sistema",
-        "version":  "0.2.0",
+        "version":  "0.3.0",
         "author":  "DeskGadgets",
-        "description":  "CPU, memoria, discos, red y tiempo encendido",
+        "description":  "CPU, GPU, memoria, discos, red y tiempo encendido",
         "icon":  "",
         "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.4.0/system.wasm",
-        "sha256":  "22640f602446c09b52c18ce8ea251e429c4c2c3727062e35d0a918e914a27d9e"
+        "sha256":  "ee6770343239abc3be16ce64c06c19a6be1db337c1fb25cf2a50ee0f310fa3e3"
     }
 ]

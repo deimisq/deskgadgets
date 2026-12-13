@@ -12,10 +12,15 @@ use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX};
 use windows::Win32::System::Threading::GetSystemTimes;
+use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
+use windows::Win32::System::Performance::{
+    PdhAddEnglishCounterW, PdhCollectQueryData, PdhGetFormattedCounterArrayW, PDH_FMT, PDH_FMT_COUNTERVALUE_ITEM_W,
+    PDH_FMT_DOUBLE, PDH_HCOUNTER, PDH_HQUERY, PDH_MORE_DATA, PdhOpenQueryW,
+};
 
 /// Permissions a manifest may request, with the text shown to the user before installing.
 pub const PERMISSIONS: &[(&str, &str)] = &[
-    ("system", "Leer uso de CPU, memoria, discos y red"),
+    ("system", "Leer uso de CPU, GPU, memoria, discos y red"),
     ("logitech", "Leer tus dispositivos Logitech desde G HUB"),
 ];
 
@@ -103,6 +108,8 @@ struct Sampler {
     idle: u64,
     total: u64,
     net: Option<(Instant, u64, u64)>,
+    /// Opened on first use; inner None when there is no hardware GPU or PDH fails.
+    gpu: Option<Option<Gpu>>,
 }
 
 impl Sampler {
@@ -114,6 +121,7 @@ impl Sampler {
             "disks": disks(),
             "net_down": down, "net_up": up,
             "uptime_s": unsafe { GetTickCount64() } / 1000,
+            "gpu": self.gpu.get_or_insert_with(Gpu::open).as_mut().map(Gpu::sample),
         })
     }
 
@@ -186,4 +194,110 @@ fn disks() -> Vec<Value> {
         }
     }
     out
+}
+
+/// GPU load and dedicated memory, read like Task Manager does: "GPU Engine" and "GPU Adapter Memory"
+/// performance counters (any vendor), for the adapter with the most dedicated memory.
+struct Gpu {
+    query: PDH_HQUERY,
+    engines: PDH_HCOUNTER,
+    memory: PDH_HCOUNTER,
+    name: String,
+    luid: String,
+    total: f64,
+}
+
+impl Gpu {
+    fn open() -> Option<Gpu> {
+        unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().ok()?;
+            let desc = (0..)
+                .map_while(|i| factory.EnumAdapters1(i).ok())
+                .filter_map(|a| a.GetDesc1().ok())
+                .filter(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0)
+                .max_by_key(|d| d.DedicatedVideoMemory)?;
+            let n = desc.Description.iter().position(|c| *c == 0).unwrap_or(desc.Description.len());
+            let mut g = Gpu {
+                query: PDH_HQUERY::default(),
+                engines: PDH_HCOUNTER::default(),
+                memory: PDH_HCOUNTER::default(),
+                name: String::from_utf16_lossy(&desc.Description[..n]).trim().to_string(),
+                luid: format!("luid_0x{:08x}_0x{:08x}", desc.AdapterLuid.HighPart as u32, desc.AdapterLuid.LowPart),
+                total: desc.DedicatedVideoMemory as f64,
+            };
+            // English names: counter names are localized (this machine runs Windows in Spanish)
+            if PdhOpenQueryW(PCWSTR::null(), 0, &mut g.query) != 0
+                || PdhAddEnglishCounterW(g.query, windows::core::w!("\\GPU Engine(*)\\Utilization Percentage"), 0, &mut g.engines) != 0
+                || PdhAddEnglishCounterW(g.query, windows::core::w!("\\GPU Adapter Memory(*)\\Dedicated Usage"), 0, &mut g.memory) != 0
+            {
+                return None;
+            }
+            PdhCollectQueryData(g.query); // utilization is a rate: needs a previous sample
+            Some(g)
+        }
+    }
+
+    fn sample(&mut self) -> Value {
+        unsafe { PdhCollectQueryData(self.query) };
+        let used: f64 = counter_items(self.memory).iter().filter(|(n, _)| n.to_ascii_lowercase().contains(&self.luid)).map(|(_, v)| v).sum();
+        json!({
+            "name": self.name,
+            "load": gpu_load(&counter_items(self.engines), &self.luid),
+            "vram_used": used,
+            "vram_total": self.total,
+        })
+    }
+}
+
+/// Task Manager's GPU %: per engine type (3D, Copy, VideoDecode...) add up every process, then take the busiest type.
+fn gpu_load(items: &[(String, f64)], luid: &str) -> f64 {
+    let mut by_type: std::collections::HashMap<&str, f64> = Default::default();
+    for (name, v) in items {
+        let lower = name.to_ascii_lowercase();
+        if !lower.contains(luid) {
+            continue;
+        }
+        if let Some(t) = name.rsplit("engtype_").next().filter(|_| lower.contains("engtype_")) {
+            *by_type.entry(t).or_default() += v;
+        }
+    }
+    by_type.values().copied().fold(0.0, f64::max).clamp(0.0, 100.0)
+}
+
+/// All instances of a wildcard counter as (instance name, value).
+fn counter_items(c: PDH_HCOUNTER) -> Vec<(String, f64)> {
+    const NOCAP100: u32 = 0x8000;
+    let fmt = PDH_FMT(PDH_FMT_DOUBLE.0 | NOCAP100);
+    let (mut size, mut count) = (0u32, 0u32);
+    unsafe {
+        if PdhGetFormattedCounterArrayW(c, fmt, &mut size, &mut count, None) != PDH_MORE_DATA {
+            return Vec::new();
+        }
+        // items first, then the strings their names point into: one u64-aligned buffer for both
+        let mut buf = vec![0u64; (size as usize).div_ceil(8)];
+        let items = buf.as_mut_ptr() as *mut PDH_FMT_COUNTERVALUE_ITEM_W;
+        if PdhGetFormattedCounterArrayW(c, fmt, &mut size, &mut count, Some(items)) != 0 {
+            return Vec::new();
+        }
+        std::slice::from_raw_parts(items, count as usize).iter()
+            .filter(|i| i.FmtValue.CStatus <= 1) // PDH_CSTATUS_VALID_DATA / NEW_DATA
+            .map(|i| (i.szName.to_string().unwrap_or_default(), i.FmtValue.Anonymous.doubleValue))
+            .collect()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn gpu_load_is_busiest_engine_type_of_the_adapter() {
+        let luid = "luid_0x00000000_0x0000d1f4";
+        let items: Vec<(String, f64)> = [
+            ("pid_10_luid_0x00000000_0x0000D1F4_phys_0_eng_0_engtype_3D", 30.0),
+            ("pid_20_luid_0x00000000_0x0000D1F4_phys_0_eng_0_engtype_3D", 25.0),
+            ("pid_20_luid_0x00000000_0x0000D1F4_phys_0_eng_5_engtype_VideoDecode", 40.0),
+            ("pid_30_luid_0x00000000_0x0000AAAA_phys_0_eng_0_engtype_3D", 90.0), // other adapter
+        ].iter().map(|(n, v)| (n.to_string(), *v)).collect();
+        assert_eq!(super::gpu_load(&items, luid), 55.0);
+        assert_eq!(super::gpu_load(&[], luid), 0.0);
+    }
 }

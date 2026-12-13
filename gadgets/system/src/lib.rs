@@ -2,8 +2,8 @@ use gadget_sdk::{host, json, ui::*, Value};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-gadget_sdk::gadget!(r#"{"id":"system","name":"Sistema","version":"0.2.0","author":"DeskGadgets",
-  "description":"CPU, memoria, discos, red y tiempo encendido","icon":"\uE950","interval_ms":2000,"width":280,
+gadget_sdk::gadget!(r#"{"id":"system","name":"Sistema","version":"0.3.0","author":"DeskGadgets",
+  "description":"CPU, GPU, memoria, discos, red y tiempo encendido","icon":"\uE950","interval_ms":2000,"width":280,
   "permissions":["system"]}"#, update);
 
 static CPU_HISTORY: Mutex<VecDeque<f64>> = Mutex::new(VecDeque::new());
@@ -38,6 +38,30 @@ fn update() -> Value {
         ]),
         divider(),
     ];
+    // older hosts send no "gpu": the section is simply left out
+    if let Some(g) = s["gpu"].as_object() {
+        let load = g["load"].as_f64().unwrap_or(0.0) / 100.0;
+        let vram_total = g["vram_total"].as_f64().unwrap_or(0.0);
+        let vram_used = g["vram_used"].as_f64().unwrap_or(0.0);
+        let mut gpu = vec![
+            row(6.0, vec![
+                icon("\u{E7F4}", 13.0, "dim"),
+                with(styled(g["name"].as_str().unwrap_or("GPU"), 13.0, 600, "fg"), "flex", 1),
+                styled(&pct(load), 13.0, 600, "fg"),
+            ]),
+            bar(load, level_color(load, false)),
+        ];
+        if vram_total > 0.0 {
+            let v = (vram_used / vram_total).clamp(0.0, 1.0);
+            gpu.push(row(6.0, vec![
+                styled("VRAM", 11.0, 400, "faint"),
+                with(styled(&format!("{} de {}", gb(vram_used), gb(vram_total)), 11.0, 400, "dim"), "flex", 1),
+            ]));
+            gpu.push(bar(v, level_color(v, false)));
+        }
+        items.push(col(5.0, gpu));
+        items.push(divider());
+    }
     for d in s["disks"].as_array().into_iter().flatten() {
         let total = d["total"].as_f64().unwrap_or(1.0).max(1.0);
         let free = d["free"].as_f64().unwrap_or(0.0);
