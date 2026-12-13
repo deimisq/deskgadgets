@@ -1,0 +1,9 @@
+[package]
+name = "gadget-sdk"
+description = "SDK to write DeskGadgets gadgets in Rust (compiled to WebAssembly)"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde_json.workspace = true

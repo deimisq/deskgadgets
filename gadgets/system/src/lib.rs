@@ -1,0 +1,92 @@
+use gadget_sdk::{host, json, ui::*, Value};
+use std::collections::VecDeque;
+use std::sync::Mutex;
+
+gadget_sdk::gadget!(r#"{"id":"system","name":"Sistema","version":"0.1.0","author":"DeskGadgets",
+  "description":"CPU, memoria, discos, red y tiempo encendido","interval_ms":2000,"width":280,
+  "permissions":["system"]}"#, update);
+
+static CPU_HISTORY: Mutex<VecDeque<f64>> = Mutex::new(VecDeque::new());
+
+fn update() -> Value {
+    let s = host::call("system.stats", &json!({}));
+    if s.get("error").is_some() {
+        return styled(s["error"].as_str().unwrap_or("error"), 13.0, 400, "bad");
+    }
+    let cpu = s["cpu"].as_f64().unwrap_or(0.0) / 100.0;
+    let ram_used = s["ram_used"].as_f64().unwrap_or(0.0);
+    let ram_total = s["ram_total"].as_f64().unwrap_or(1.0).max(1.0);
+    let ram = ram_used / ram_total;
+
+    let mut h = CPU_HISTORY.lock().unwrap();
+    h.push_back(cpu);
+    if h.len() > 40 {
+        h.pop_front();
+    }
+    let hist: Vec<f64> = h.iter().copied().collect();
+
+    let mut items = vec![
+        header("\u{E950}", "Sistema"),
+        row(14.0, vec![
+            with(ring(cpu, 64.0, level_color(cpu, false), &pct(cpu)), "sub", "CPU"),
+            with(ring(ram, 64.0, level_color(ram, false), &pct(ram)), "sub", "RAM"),
+            col(4.0, vec![
+                styled("Uso de CPU", 11.0, 400, "faint"),
+                with(spark(&hist, "accent"), "h", 30),
+                styled(&format!("{:.1} / {:.0} GB", ram_used / 1_073_741_824.0, ram_total / 1_073_741_824.0), 11.0, 400, "dim"),
+            ]),
+        ]),
+        divider(),
+    ];
+    for d in s["disks"].as_array().into_iter().flatten() {
+        let total = d["total"].as_f64().unwrap_or(1.0).max(1.0);
+        let free = d["free"].as_f64().unwrap_or(0.0);
+        let used = 1.0 - free / total;
+        items.push(col(5.0, vec![
+            row(6.0, vec![
+                icon("\u{EDA2}", 13.0, "dim"),
+                styled(d["name"].as_str().unwrap_or("?"), 13.0, 600, "fg"),
+                with(styled(&format!("{} libres de {}", gb(free), gb(total)), 12.0, 400, "dim"), "flex", 1),
+            ]),
+            bar(used, level_color(used, false)),
+        ]));
+    }
+    items.push(divider());
+    items.push(row(8.0, vec![
+        icon("\u{E896}", 13.0, "good"),
+        with(styled(&rate(s["net_down"].as_f64().unwrap_or(0.0)), 12.0, 400, "fg"), "flex", 1),
+        icon("\u{E898}", 13.0, "accent"),
+        with(styled(&rate(s["net_up"].as_f64().unwrap_or(0.0)), 12.0, 400, "fg"), "flex", 1),
+    ]));
+    items.push(row(8.0, vec![
+        icon("\u{E7E8}", 13.0, "dim"),
+        styled(&format!("Encendido {}", uptime(s["uptime_s"].as_u64().unwrap_or(0))), 12.0, 400, "dim"),
+    ]));
+    col(10.0, items)
+}
+
+fn header(glyph: &str, title: &str) -> Value {
+    row(6.0, vec![icon(glyph, 13.0, "accent"), styled(title, 12.0, 600, "dim")])
+}
+fn pct(v: f64) -> String { format!("{:.0}%", v * 100.0) }
+fn gb(bytes: f64) -> String {
+    let g = bytes / 1_073_741_824.0;
+    if g >= 1000.0 { format!("{:.1} TB", g / 1024.0) } else if g >= 100.0 { format!("{g:.0} GB") } else { format!("{g:.1} GB") }
+}
+fn rate(bps: f64) -> String {
+    if bps >= 1_048_576.0 { format!("{:.1} MB/s", bps / 1_048_576.0) } else { format!("{:.0} KB/s", bps / 1024.0) }
+}
+fn uptime(s: u64) -> String {
+    let (d, h, m) = (s / 86400, s / 3600 % 24, s / 60 % 60);
+    if d > 0 { format!("{d} d {h} h") } else { format!("{h} h {m} min") }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn formats() {
+        assert_eq!(super::gb(512.0 * 1_073_741_824.0), "512 GB");
+        assert_eq!(super::rate(2.5 * 1_048_576.0), "2.5 MB/s");
+        assert_eq!(super::uptime(90061), "1 d 1 h");
+    }
+}
