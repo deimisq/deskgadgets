@@ -6,8 +6,8 @@
         "author":  "DeskGadgets",
         "description":  "Hora y fecha",
         "icon":  "",
-        "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.4.0/clock.wasm",
-        "sha256":  "f38dddf89b5c8f97478e2fd11104f3de9b3fa057969d60d5347d39d93f364e37"
+        "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.5.0/clock.wasm",
+        "sha256":  "d478990c1d939c0118c4bc69829b3cdd6670f13db659bd85e9cc56e5b76012b9"
     },
     {
         "id":  "logitech",
@@ -16,8 +16,8 @@
         "author":  "DeskGadgets",
         "description":  "BaterÃ­a, autonomÃ­a, carga y conexiÃ³n de tus dispositivos Logitech (vÃ­a G HUB)",
         "icon":  "",
-        "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.4.0/logitech.wasm",
-        "sha256":  "2026540d30d881e1a8c2269075970df5c1d0c21878d8f7f46975c3273c9f0c4f"
+        "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.5.0/logitech.wasm",
+        "sha256":  "52c424c4a4e26335488862480bbb9e380ba2c823e018d8f697b5e7a5f3643519"
     },
     {
         "id":  "system",
@@ -26,7 +26,7 @@
         "author":  "DeskGadgets",
         "description":  "CPU, GPU, memoria, discos, red y tiempo encendido",
         "icon":  "",
-        "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.4.0/system.wasm",
-        "sha256":  "ee6770343239abc3be16ce64c06c19a6be1db337c1fb25cf2a50ee0f310fa3e3"
+        "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.5.0/system.wasm",
+        "sha256":  "b105992f99989ef85ab1c4e3fc43e70e1a48a100658a7739b9b0aabddeed29be"
     }
 ]

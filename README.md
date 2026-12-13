@@ -2,7 +2,7 @@
 
 Gadgets de escritorio para Windows, ligeros y de código abierto. El anfitrión es una aplicación nativa en Rust que dibuja con Direct2D/DirectWrite sobre ventanas con transparencia por píxel. Los gadgets son plugins de **WebAssembly** aislados en un sandbox: un único archivo `.wasm` que se instala, se actualiza y se quita sin tocar el anfitrión.
 
-Incluye tres gadgets de serie: **Reloj**, **Sistema** (CPU, RAM, discos, red, tiempo encendido) y **Logitech** (batería y estado de tus dispositivos vía G HUB).
+Incluye tres gadgets de serie: **Reloj**, **Sistema** (CPU, GPU, RAM, discos, red, tiempo encendido) y **Logitech** (batería y estado de tus dispositivos vía G HUB).
 
 ## Características
 
@@ -48,7 +48,7 @@ rustup target add wasm32-unknown-unknown
 - `dist/<gadget>.wasm` (uno por gadget)
 - `registry/index.json` actualizado (ver [Publicar](#publicar-en-la-galería))
 
-Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.4.0`.
+Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.5.0`.
 
 ## Uso
 
@@ -212,10 +212,11 @@ Los errores devuelven `{"error": "..."}`.
 ```json
 {"cpu":12.5,"ram_used":8589934592,"ram_total":34359738368,
  "disks":[{"name":"C:","free":123456789,"total":512110190592}],
- "net_down":10240.0,"net_up":2048.0,"uptime_s":90061}
+ "net_down":10240.0,"net_up":2048.0,"uptime_s":90061,
+ "gpu":{"name":"NVIDIA GeForce RTX 3060","load":34.0,"vram_used":4294967296,"vram_total":12884901888}}
 ```
 
-`cpu` en 0–100; memoria y discos en bytes (solo discos fijos); `net_down`/`net_up` en bytes por segundo (solo adaptadores físicos); la primera muestra de red/CPU puede dar 0.
+`cpu` en 0–100; memoria y discos en bytes (solo discos fijos); `net_down`/`net_up` en bytes por segundo (solo adaptadores físicos); la primera muestra de red/CPU/GPU puede dar 0. `gpu` es la tarjeta con más memoria dedicada: `load` en 0–100 (como el Administrador de tareas: el tipo de motor más ocupado), VRAM dedicada en bytes; `null` si no hay GPU física (desde la v0.5.0; antes no existe).
 
 **`logitech.get`** (permiso `logitech`). Argumento `{"path": "/..."}` (debe empezar por `/`, menos de 200 caracteres). Hace un GET de solo lectura al agente local de G HUB y devuelve su `payload`; `null` si la ruta no existe para ese dispositivo; `{"error":"G HUB no disponible"}` si no se puede conectar. Rutas usadas por el gadget incluido: `/devices/list` y `/battery/<id>/state`.
 
@@ -225,7 +226,7 @@ Los errores devuelven `{"error": "..."}`.
 
 | Permiso | Se muestra al instalar | Habilita |
 |---------|------------------------|----------|
-| `system` | Leer uso de CPU, memoria, discos y red | `system.stats` |
+| `system` | Leer uso de CPU, GPU, memoria, discos y red | `system.stats` |
 | `logitech` | Leer tus dispositivos Logitech desde G HUB | `logitech.get` |
 
 `time.*` y `log` no requieren permiso. Llamar a un método sin su permiso devuelve un error.
@@ -257,7 +258,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
 
 ## Publicar en la galería
 
-1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.4.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
+1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.5.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
 2. `registry/index.json` es una lista de entradas (el script lo genera):
 
 ```json
@@ -269,7 +270,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
     "author": "yo",
     "description": "Hora actual",
     "icon": "\uE823",
-    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.4.0/hola.wasm",
+    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.5.0/hola.wasm",
     "sha256": "<hash SHA-256 del .wasm en minúsculas>"
   }
 ]
@@ -303,7 +304,7 @@ MIT.
 
 ## English summary
 
-**DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/RAM/disks/network/uptime) and Logitech (battery and status through G HUB, which must be installed). Gadgets snap to each other at a fixed gap while dragging or resizing (hold Alt to move freely), can be auto-arranged in a column, resized, and locked globally or one by one.
+**DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/GPU/RAM/disks/network/uptime) and Logitech (battery and status through G HUB, which must be installed). Gadgets snap to each other at a fixed gap while dragging or resizing (hold Alt to move freely), can be auto-arranged in a column, resized, and locked globally or one by one.
 
 - **Install**: run `DeskGadgets-Setup-<version>.exe` from the latest release; it asks whether to install for the current user (`%LOCALAPPDATA%\Programs`, no admin) or for all users (`Program Files`, admin).
 - **Build**: `rustup target add wasm32-unknown-unknown`, then `./build.ps1`. Output goes to `dist/` (the installer needs Inno Setup 6).
