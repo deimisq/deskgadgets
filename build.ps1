@@ -1,4 +1,4 @@
-﻿# Builds the gadgets (wasm), bundles them into the app and writes dist/ + registry/index.json.
+# Builds the gadgets (wasm), bundles them into the app and writes dist/ + registry/index.json.
 # Usage: ./build.ps1 [-Owner tu-usuario-github] [-Tag v0.1.0]
 param([string]$Owner = "deimisq", [string]$Tag = "v0.1.0")
 $ErrorActionPreference = "Continue"  # cargo writes progress to stderr; failures are checked via $LASTEXITCODE
@@ -29,5 +29,6 @@ $index = foreach ($g in $gadgets) {
         sha256 = (Get-FileHash "dist/$g.wasm" -Algorithm SHA256).Hash.ToLower()
     }
 }
-ConvertTo-Json @($index) -Depth 3 | Set-Content -Encoding utf8 registry/index.json
+# without BOM: JSON parsers reject it
+[IO.File]::WriteAllText("$PSScriptRoot/registry/index.json", (ConvertTo-Json @($index) -Depth 3), [Text.UTF8Encoding]::new($false))
 Get-ChildItem dist | Select-Object Name, @{n = "KB"; e = { [math]::Round($_.Length / 1KB) } }

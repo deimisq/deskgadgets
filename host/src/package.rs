@@ -127,7 +127,9 @@ pub fn download(url: &str) -> Result<Vec<u8>, String> {
 }
 
 pub fn gallery(url: &str) -> Result<Vec<Entry>, String> {
-    serde_json::from_slice(&download(url)?).map_err(|e| format!("galería inválida: {e}"))
+    let data = download(url)?;
+    let json = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(&data); // tolerate a UTF-8 BOM
+    serde_json::from_slice(json).map_err(|e| format!("galería inválida: {e}"))
 }
 
 /// Downloads a gallery entry and checks it matches the index (hash and id).
