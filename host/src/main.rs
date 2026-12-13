@@ -272,6 +272,8 @@ fn main() {
             DispatchMessageW(&msg);
         }
         app(|a| tray(a, NIM_DELETE));
+        // drop the state here: left to the thread-local destructor, exit took ~7 s
+        drop(APP.with(|s| s.borrow_mut().take()));
     }
 }
 
@@ -947,6 +949,8 @@ unsafe extern "system" fn manager_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
 unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     match m {
         WM_ENGINE => { app(on_engine); LRESULT(0) }
+        // the installer/uninstaller asks the running app to quit this way
+        WM_CLOSE => { unsafe { PostQuitMessage(0) }; LRESULT(0) }
         WM_JOB => { on_jobs(); LRESULT(0) }
         WM_TRAY => {
             match lp.0 as u32 & 0xFFFF {

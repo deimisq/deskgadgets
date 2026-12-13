@@ -1,6 +1,6 @@
 # Builds the gadgets (wasm), bundles them into the app and writes dist/ + registry/index.json.
 # Usage: ./build.ps1 [-Owner tu-usuario-github] [-Tag v0.1.0]
-param([string]$Owner = "deimisq", [string]$Tag = "v0.3.0")
+param([string]$Owner = "deimisq", [string]$Tag = "v0.4.0")
 $ErrorActionPreference = "Continue"  # cargo writes progress to stderr; failures are checked via $LASTEXITCODE
 Set-Location $PSScriptRoot
 
@@ -31,4 +31,16 @@ $index = foreach ($g in $gadgets) {
 }
 # without BOM: JSON parsers reject it
 [IO.File]::WriteAllText("$PSScriptRoot/registry/index.json", (ConvertTo-Json @($index) -Depth 3), [Text.UTF8Encoding]::new($false))
+# installer (Inno Setup 6), if installed
+$uninst = "Software\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1"
+$iscc = @("HKCU:\$uninst", "HKLM:\$uninst", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1") |
+    ForEach-Object { (Get-ItemProperty $_ -ErrorAction SilentlyContinue).InstallLocation } |
+    Where-Object { $_ } | ForEach-Object { Join-Path $_ "ISCC.exe" } | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($iscc) {
+    $version = [regex]::Match((Get-Content Cargo.toml -Raw), '(?m)^version = "(.+?)"').Groups[1].Value
+    & $iscc /Q "/DAppVersion=$version" installer/DeskGadgets.iss
+    if ($LASTEXITCODE) { exit 1 }
+} else {
+    Write-Warning "Inno Setup 6 no encontrado: no se genera el instalador (winget install JRSoftware.InnoSetup)"
+}
 Get-ChildItem dist | Select-Object Name, @{n = "KB"; e = { [math]::Round($_.Length / 1KB) } }

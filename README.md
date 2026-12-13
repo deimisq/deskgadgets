@@ -17,11 +17,22 @@ Incluye tres gadgets de serie: **Reloj**, **Sistema** (CPU, RAM, discos, red, ti
 - «Centro de gadgets»: ventana de gestión propia (instalar, activar, colocar y desinstalar gadgets) dibujada con el mismo motor que los gadgets.
 - Colocación fácil: acople automático con espaciado fijo, «Organizar gadgets», cambio de tamaño y bloqueo global o por gadget.
 
+## Instalar
+
+Descarga **`DeskGadgets-Setup-<versión>.exe`** de la [última release](https://github.com/deimisq/deskgadgets/releases/latest) y ejecútalo. El instalador pregunta:
+
+- **Instalar para mí solamente** (recomendado, sin permisos de administrador): se instala en `%LOCALAPPDATA%\Programs\DeskGadgets`.
+- **Instalar para todos los usuarios** (pide permisos de administrador): se instala en `C:\Program Files\DeskGadgets`.
+
+Crea el acceso en el menú Inicio, y opcionalmente en el escritorio y el inicio con Windows. Se desinstala desde *Configuración → Aplicaciones*. Si DeskGadgets está abierto, el instalador y el desinstalador lo cierran solos. Tu configuración y tus gadgets (`%APPDATA%\DeskGadgets`) se conservan al desinstalar.
+
+`DeskGadgets.exe` también se publica suelto, por si prefieres usarlo sin instalar.
+
 ## Requisitos
 
 - Windows 10 u 11.
 - Para el gadget Logitech: Logitech G HUB instalado y en ejecución.
-- Para compilar: Rust (rustup) y PowerShell.
+- Para compilar: Rust (rustup) y PowerShell. Para generar el instalador: [Inno Setup 6](https://jrsoftware.org/isinfo.php) (`winget install JRSoftware.InnoSetup`); sin él, `build.ps1` genera todo lo demás.
 
 ## Compilar
 
@@ -33,14 +44,15 @@ rustup target add wasm32-unknown-unknown
 `build.ps1` compila los gadgets (`gadgets/*`) a Wasm, los incluye en el anfitrión (`host/bundled/`), compila el anfitrión y deja todo en `dist/`:
 
 - `dist/DeskGadgets.exe`
+- `dist/DeskGadgets-Setup-<versión>.exe` (instalador, desde `installer/DeskGadgets.iss`, si Inno Setup está instalado)
 - `dist/<gadget>.wasm` (uno por gadget)
 - `registry/index.json` actualizado (ver [Publicar](#publicar-en-la-galería))
 
-Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.3.0`.
+Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.4.0`.
 
 ## Uso
 
-1. Ejecuta `DeskGadgets.exe`. En el primer arranque se instalan los gadgets incluidos y se abre automáticamente el **Centro de gadgets**.
+1. Abre DeskGadgets desde el menú Inicio (o ejecuta `DeskGadgets.exe`). En el primer arranque se instalan los gadgets incluidos y se abre automáticamente el **Centro de gadgets**.
 2. Aparece un icono en la bandeja del sistema. **Clic izquierdo**: abre el Centro de gadgets (también con la entrada **Abrir DeskGadgets** del menú de la bandeja, que se abre con clic derecho).
 3. Clic derecho sobre un gadget: menú del gadget. **Arrastra** desde cualquier punto del gadget para moverlo; la posición se guarda por monitor.
 
@@ -239,13 +251,13 @@ Todo nodo es un objeto con `"t"` (tipo). El gadget se dibuja con 16 de margen in
 
 Propiedades comunes: `w` (ancho fijo), `flex` (peso dentro de `row`), `margin_top` (dentro de `col`), `action` (texto que hace clicable cualquier nodo).
 
-**Importante:** en la v0.3.0 los clics solo se gestionan en la ventana propia del Centro de gadgets (`box`, `scroll`, `button`, `toggle` y `action` se usan ahí). Las ventanas de los gadgets **no reciben clics todavía**, así que los gadgets no deben depender de `action`.
+**Importante:** por ahora los clics solo se gestionan en la ventana propia del Centro de gadgets (`box`, `scroll`, `button`, `toggle` y `action` se usan ahí). Las ventanas de los gadgets **no reciben clics todavía**, así que los gadgets no deben depender de `action`.
 
 Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `warn`, `bad`, `track`, o `#RRGGBB` / `#RRGGBBAA`.
 
 ## Publicar en la galería
 
-1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.3.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
+1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.4.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
 2. `registry/index.json` es una lista de entradas (el script lo genera):
 
 ```json
@@ -257,7 +269,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
     "author": "yo",
     "description": "Hora actual",
     "icon": "\uE823",
-    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.3.0/hola.wasm",
+    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.4.0/hola.wasm",
     "sha256": "<hash SHA-256 del .wasm en minúsculas>"
   }
 ]
@@ -293,9 +305,10 @@ MIT.
 
 **DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/RAM/disks/network/uptime) and Logitech (battery and status through G HUB, which must be installed). Gadgets snap to each other at a fixed gap while dragging or resizing (hold Alt to move freely), can be auto-arranged in a column, resized, and locked globally or one by one.
 
-- **Build**: `rustup target add wasm32-unknown-unknown`, then `./build.ps1`. Output goes to `dist/`.
+- **Install**: run `DeskGadgets-Setup-<version>.exe` from the latest release; it asks whether to install for the current user (`%LOCALAPPDATA%\Programs`, no admin) or for all users (`Program Files`, admin).
+- **Build**: `rustup target add wasm32-unknown-unknown`, then `./build.ps1`. Output goes to `dist/` (the installer needs Inno Setup 6).
 - **Use**: tray icon (left click opens the "Centro de gadgets" management window, also opened automatically on first run; right click opens the menu); right-click a gadget for "Siempre encima" (always on top vs. desktop mode) and "Mostrar en" (monitor); drag to move. Config lives in `%APPDATA%\DeskGadgets\config.json`.
-- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property, which in v0.3.0 only work inside the app's own Centro de gadgets window). In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
+- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property, which for now only work inside the app's own Centro de gadgets window). In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
 - **Gallery**: attach the `.wasm` to a GitHub release and add `{id, name, version, author, url, sha256}` (optional `description` and `icon`) to `registry/index.json`.
 - **Security**: Wasm sandbox, 200M fuel per update, 64 MiB memory cap, install-time permission prompt, HTTPS-only downloads with SHA-256 check.
 - **Known limitations**: Win+D hides gadgets in desktop mode; only devices visible to G HUB (not Logi Options+); the G HUB websocket API is undocumented and may change; gadgets have no click interaction yet (`action` is only handled in the Centro de gadgets).
