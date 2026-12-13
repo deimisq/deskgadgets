@@ -292,6 +292,9 @@ fn settings(a: &App) -> Value {
         setting("Acoplar automáticamente", "Al mover o cambiar el tamaño, se alinean entre sí y con los bordes de la pantalla. Mantén Alt para moverlos libremente.", toggle(a.cfg.snap, &format!("c:{CMD_SNAP}"))),
         setting("Espaciado", "Separación entre gadgets acoplados y con el borde de la pantalla, en píxeles.", row(4.0, gaps)),
         setting("Organizar gadgets", "Los pone en columna, en la esquina superior derecha de su monitor. Los bloqueados no se mueven.", button("Organizar", "primary", &format!("c:{CMD_ARRANGE}"))),
+        text("Actualizaciones", 12.0, 600, "faint"),
+        updates(a),
+        setting("Buscar actualizaciones automáticamente", "Cada 6 horas comprueba si hay una versión nueva de DeskGadgets o de tus gadgets, y te avisa con una notificación de Windows. La app nueva se descarga sola.", toggle(a.cfg.auto_update, &format!("c:{CMD_UPDATE_AUTO}"))),
         text("General", 12.0, 600, "faint"),
         setting("Iniciar con Windows", "Abre DeskGadgets al iniciar sesión.", toggle(autostart(), &format!("c:{CMD_AUTOSTART}"))),
         setting("Ocultar gadgets", "Esconde todos los gadgets sin cerrarlos; dejan de actualizarse mientras tanto.", toggle(a.hidden, &format!("c:{CMD_SHOW_ALL}"))),
@@ -301,6 +304,21 @@ fn settings(a: &App) -> Value {
         setting(&format!("DeskGadgets v{}", env!("CARGO_PKG_VERSION")), "Código abierto (MIT). Crea tus propios gadgets con el SDK.", button("GitHub", "ghost", &format!("c:{CMD_ABOUT}"))),
         row(8.0, vec![spacer(), button("Salir de DeskGadgets", "danger", &format!("c:{CMD_EXIT}"))]),
     ])
+}
+
+fn updates(a: &App) -> Value {
+    let current = env!("CARGO_PKG_VERSION");
+    let check = || button("Buscar ahora", "ghost", &format!("c:{CMD_UPDATE_CHECK}"));
+    let busy = |l: &str| json!({"t":"button","label":l,"style":"disabled"});
+    let (desc, control) = match &a.update {
+        Update::Idle => (format!("Tienes la versión {current}."), check()),
+        Update::Checking => (format!("Tienes la versión {current}. Buscando versiones nuevas…"), busy("Buscando…")),
+        Update::UpToDate => (format!("Tienes la última versión ({current})."), check()),
+        Update::Downloading(v) => (format!("Descargando la versión {v}…"), busy("Descargando…")),
+        Update::Ready(v, _) => (format!("La versión {v} está descargada y verificada. Al instalarla, DeskGadgets se cerrará y volverá a abrirse."), button(&format!("Instalar {v}"), "primary", &format!("c:{CMD_UPDATE_INSTALL}"))),
+        Update::Failed(e) => (format!("No se pudo comprobar: {e}"), button("Reintentar", "ghost", &format!("c:{CMD_UPDATE_CHECK}"))),
+    };
+    setting("Versión de DeskGadgets", &desc, control)
 }
 
 pub fn repo_url() -> &'static str { REPO_URL }

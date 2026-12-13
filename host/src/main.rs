@@ -4,6 +4,7 @@ mod engine;
 mod manager;
 mod package;
 mod render;
+mod update;
 
 use package::{Entry, Installed, Manifest};
 use serde::{Deserialize, Serialize};
@@ -60,6 +61,13 @@ const CMD_ARRANGE: u32 = 22;
 const CMD_LOCK_ALL: u32 = 23;
 const CMD_SNAP: u32 = 24;
 const CMD_LOCK: u32 = 25;
+const CMD_UPDATE_CHECK: u32 = 26;
+const CMD_UPDATE_INSTALL: u32 = 27;
+const CMD_UPDATE_AUTO: u32 = 28;
+const TIMER_UPDATE: usize = 1;
+const TIMER_FIRST_CHECK: usize = 2;
+const UPDATE_EVERY_MS: u32 = 6 * 3600 * 1000;
+const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 const CMD_GAP: u32 = 5000; // + gap in DIPs
 const GAPS: [i32; 4] = [8, 12, 16, 24];
 const MIN_WIDTH: f32 = 160.0;
@@ -88,6 +96,9 @@ struct Config {
     /// Space between docked gadgets and from screen edges, in DIPs.
     #[serde(default = "default_gap")]
     gap: i32,
+    /// Look for new app and gadget versions every few hours.
+    #[serde(default = "yes")]
+    auto_update: bool,
 }
 fn default_gap() -> i32 { 12 }
 
@@ -131,7 +142,7 @@ impl Config {
     fn load() -> Self {
         std::fs::read(data_dir().join("config.json")).ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Config { registry_url: None, seeded: false, gadgets: BTreeMap::new(), lock_all: false, snap: true, gap: default_gap() })
+            .unwrap_or(Config { registry_url: None, seeded: false, gadgets: BTreeMap::new(), lock_all: false, snap: true, gap: default_gap(), auto_update: true })
     }
     fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
@@ -154,6 +165,22 @@ struct Win {
     surf: render::Surface,
 }
 
+enum Update {
+    Idle,
+    Checking,
+    UpToDate,
+    Downloading(String),
+    Ready(String, PathBuf),
+    Failed(String),
+}
+
+/// What clicking the last Windows notification does.
+#[derive(Clone, Copy)]
+enum Notice {
+    AppUpdate,
+    GadgetUpdates,
+}
+
 enum Gallery {
     NotLoaded,
     Loading,
@@ -174,6 +201,10 @@ struct App {
     taskbar_created: u32,
     icon: HICON,
     mgr: Option<manager::Mgr>,
+    update: Update,
+    notice: Option<Notice>,
+    /// Gadget updates already notified this session ("id@version").
+    notified: Vec<String>,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -185,7 +216,10 @@ fn app<R>(f: impl FnOnce(&mut App) -> R) -> Option<R> {
 }
 
 enum Job {
-    Gallery(Result<Vec<Entry>, String>),
+    /// `true` when it comes from the periodic check (notify gadget updates).
+    Gallery(bool, Result<Vec<Entry>, String>),
+    UpdateChecked(Result<Option<update::Release>, String>),
+    UpdateDownloaded(String, Result<PathBuf, String>),
     Fetched(Entry, Result<Vec<u8>, String>),
 }
 static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
@@ -258,8 +292,15 @@ fn main() {
             taskbar_created: RegisterWindowMessageW(w!("TaskbarCreated")),
             icon: tray_icon,
             mgr: None,
+            update: Update::Idle,
+            notice: None,
+            notified: Vec::new(),
         };
         tray(&a, NIM_ADD);
+        update::clean();
+        // first check a minute after start (not to slow down login), then every 6 h
+        SetTimer(Some(main), TIMER_FIRST_CHECK, 60_000, None);
+        SetTimer(Some(main), TIMER_UPDATE, UPDATE_EVERY_MS, None);
         APP.with(|s| *s.borrow_mut() = Some(a));
         app(reload);
         if first_run {
@@ -682,6 +723,11 @@ fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
         add(m, CMD_OPEN_FOLDER, "Abrir carpeta de gadgets", false, true);
         sep(m);
         add(m, CMD_REFRESH, "Actualizar ahora", false, true);
+        match &a.update {
+            Update::Ready(v, _) => add(m, CMD_UPDATE_INSTALL, &format!("Instalar DeskGadgets {v}"), false, true),
+            Update::Checking | Update::Downloading(_) => add(m, 0, "Buscando actualizaciones…", false, false),
+            _ => add(m, CMD_UPDATE_CHECK, "Buscar actualizaciones", false, true),
+        }
         add(m, CMD_SHOW_ALL, if a.hidden { "Mostrar gadgets" } else { "Ocultar gadgets" }, false, true);
         add(m, CMD_AUTOSTART, "Iniciar con Windows", autostart(), true);
         sep(m);
@@ -753,10 +799,13 @@ fn command(cmd: u32, target: Option<HWND>) {
                 spawn_job(move || { let r = package::fetch(&e); Job::Fetched(e, r) });
             }
         }
+        CMD_UPDATE_CHECK => check_updates(),
+        CMD_UPDATE_INSTALL => install_update(),
+        CMD_UPDATE_AUTO => { app(|a| { a.cfg.auto_update = !a.cfg.auto_update; a.cfg.save() }); }
         CMD_GALLERY_LOAD => {
             let url = app(|a| { a.gallery = Gallery::Loading; a.cfg.registry() });
             if let Some(url) = url {
-                spawn_job(move || Job::Gallery(package::gallery(&url)));
+                spawn_job(move || Job::Gallery(false, package::gallery(&url)));
             }
         }
         CMD_INSTALL_FILE => if let Some(p) = open_file() {
@@ -822,10 +871,95 @@ fn on_jobs() {
     let jobs: Vec<Job> = std::mem::take(&mut *JOBS.lock().unwrap());
     for j in jobs {
         match j {
-            Job::Gallery(r) => { app(|a| { a.gallery = match r { Ok(e) => Gallery::Ready(e), Err(e) => Gallery::Failed(e) }; manager::refresh(a) }); }
+            Job::Gallery(background, r) => { app(|a| {
+                if let (true, Ok(entries)) = (background, &r) {
+                    notify_gadget_updates(a, entries);
+                }
+                // a failed background check keeps the gallery the user may be looking at
+                if !(background && r.is_err()) {
+                    a.gallery = match r { Ok(e) => Gallery::Ready(e), Err(e) => Gallery::Failed(e) };
+                }
+                manager::refresh(a)
+            }); }
+            Job::UpdateChecked(Ok(Some(rel))) => {
+                let v = rel.version.clone();
+                app(|a| { a.update = Update::Downloading(v.clone()); manager::refresh(a) });
+                spawn_job(move || { let r = update::download(&rel); Job::UpdateDownloaded(v, r) });
+            }
+            Job::UpdateChecked(r) => { app(|a| {
+                a.update = match r { Ok(_) => Update::UpToDate, Err(e) => Update::Failed(e) };
+                manager::refresh(a)
+            }); }
+            Job::UpdateDownloaded(v, Ok(path)) => { app(|a| {
+                a.update = Update::Ready(v.clone(), path);
+                notify(a, Notice::AppUpdate, &format!("DeskGadgets {v} está lista"), "Se descargó una versión nueva. Haz clic aquí para instalarla.");
+                manager::refresh(a)
+            }); }
+            Job::UpdateDownloaded(_, Err(e)) => { app(|a| { a.update = Update::Failed(e); manager::refresh(a) }); }
             Job::Fetched(_, Ok(bytes)) => install_flow(&bytes),
             Job::Fetched(e, Err(err)) => msg(&format!("No se pudo descargar «{}»: {err}", e.name)),
         }
+    }
+}
+
+/// Starts the update check (app release + gadget gallery) unless one is under way or ready.
+fn check_updates() {
+    let url = app(|a| {
+        if matches!(a.update, Update::Checking | Update::Downloading(_) | Update::Ready(..)) {
+            return None;
+        }
+        a.update = Update::Checking;
+        manager::refresh(a);
+        Some(a.cfg.registry())
+    }).flatten();
+    if let Some(url) = url {
+        spawn_job(|| Job::UpdateChecked(update::check()));
+        spawn_job(move || Job::Gallery(true, package::gallery(&url)));
+    }
+}
+
+fn notify_gadget_updates(a: &mut App, entries: &[Entry]) {
+    let fresh: Vec<&Entry> = entries.iter()
+        .filter(|e| a.installed.iter().any(|i| i.manifest.id == e.id && update::newer(&e.version, &i.manifest.version)))
+        .filter(|e| !a.notified.contains(&format!("{}@{}", e.id, e.version)))
+        .collect();
+    a.notified.extend(fresh.iter().map(|e| format!("{}@{}", e.id, e.version)));
+    let names: Vec<String> = fresh.iter().map(|e| format!("{} {}", e.name, e.version)).collect();
+    if !names.is_empty() {
+        let title = if names.len() == 1 { "Hay una actualización de gadget".to_string() } else { format!("Hay {} actualizaciones de gadgets", names.len()) };
+        notify(a, Notice::GadgetUpdates, &title, &format!("{}. Haz clic aquí para actualizar.", names.join(", ")));
+    }
+}
+
+/// Windows notification from the tray icon; a click on it arrives as NIN_BALLOONUSERCLICK.
+fn notify(a: &mut App, kind: Notice, title: &str, text: &str) {
+    a.notice = Some(kind);
+    let mut nid = NOTIFYICONDATAW {
+        cbSize: size_of::<NOTIFYICONDATAW>() as u32,
+        hWnd: a.main,
+        uID: 1,
+        uFlags: NIF_INFO,
+        dwInfoFlags: NIIF_USER | NIIF_LARGE_ICON,
+        hBalloonIcon: a.icon,
+        ..Default::default()
+    };
+    for (d, s) in nid.szInfoTitle.iter_mut().zip(title.encode_utf16().take(63)) {
+        *d = s;
+    }
+    for (d, s) in nid.szInfo.iter_mut().zip(text.encode_utf16().take(255)) {
+        *d = s;
+    }
+    if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) }.as_bool() {
+        log(&format!("notificación no mostrada: {title}"));
+    }
+}
+
+fn install_update() {
+    let Some(Some((v, path))) = app(|a| match &a.update { Update::Ready(v, p) => Some((v.clone(), p.clone())), _ => None }) else { return };
+    if ask(&format!("¿Instalar DeskGadgets {v} ahora?\n\nDeskGadgets se cerrará y volverá a abrirse al terminar. Tus gadgets y ajustes se conservan."), "Actualizar DeskGadgets")
+        && !update::install(&path)
+    {
+        msg("No se pudo abrir el instalador.");
     }
 }
 
@@ -956,7 +1090,21 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             match lp.0 as u32 & 0xFFFF {
                 WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(None),
                 WM_LBUTTONUP => { app(manager::open); }
+                NIN_BALLOONUSERCLICK => match app(|a| a.notice.take()).flatten() {
+                    Some(Notice::AppUpdate) => install_update(),
+                    Some(Notice::GadgetUpdates) => { app(manager::open); manager::act("tab:gallery"); }
+                    None => {}
+                },
                 _ => {}
+            }
+            LRESULT(0)
+        }
+        WM_TIMER => {
+            if wp.0 == TIMER_FIRST_CHECK {
+                let _ = unsafe { KillTimer(Some(h), TIMER_FIRST_CHECK) };
+            }
+            if app(|a| a.cfg.auto_update) == Some(true) {
+                check_updates();
             }
             LRESULT(0)
         }

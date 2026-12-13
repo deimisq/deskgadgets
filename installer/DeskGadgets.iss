@@ -58,6 +58,8 @@ Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: 
 
 [Run]
 Filename: "{app}\DeskGadgets.exe"; Description: "{cm:LaunchProgram,DeskGadgets}"; Flags: nowait postinstall skipifsilent
+; updates started from the app run silent with /UPDATE=1: reopen the app afterwards
+Filename: "{app}\DeskGadgets.exe"; Flags: nowait runasoriginaluser; Check: IsAppUpdate
 
 [Code]
 const
@@ -87,6 +89,11 @@ begin
     Sleep(100);
   end;
   Result := False;
+end;
+
+function IsAppUpdate(): Boolean;
+begin
+  Result := ExpandConstant('{param:UPDATE|0}') = '1';
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
