@@ -502,7 +502,7 @@ fn arrange(a: &mut App) {
         if a.cfg.locked(&id) || !a.wins[i].placed {
             continue;
         }
-        let mon = mon_info(unsafe { MonitorFromWindow(a.wins[i].hwnd, MONITOR_DEFAULTTONEAREST) }).map(|m| m.name);
+        let mon = mon_info(unsafe { MonitorFromWindow(a.wins[i].hwnd, MONITOR_DEFAULTTONEAREST) }).map(|m| m.id);
         let g = a.cfg.g(&id);
         (g.monitor, g.x, g.y) = (mon, None, None);
     }
@@ -550,6 +550,8 @@ fn on_engine(a: &mut App) {
 
 struct Mon {
     name: String,
+    /// Stable across reboots, unlike `name` (\\.\DISPLAYn is renumbered after sleep or reconnects).
+    id: String,
     rc: RECT,
     work: RECT,
     primary: bool,
@@ -573,13 +575,28 @@ fn mon_info(h: HMONITOR) -> Option<Mon> {
     mi.monitorInfo.cbSize = size_of::<MONITORINFOEXW>() as u32;
     unsafe { GetMonitorInfoW(h, &mut mi as *mut _ as *mut MONITORINFO) }.as_bool().then(|| {
         let n = mi.szDevice.iter().position(|c| *c == 0).unwrap_or(mi.szDevice.len());
+        let name = String::from_utf16_lossy(&mi.szDevice[..n]);
         Mon {
-            name: String::from_utf16_lossy(&mi.szDevice[..n]),
+            id: monitor_id(&mi.szDevice).unwrap_or_else(|| name.clone()),
+            name,
             rc: mi.monitorInfo.rcMonitor,
             work: mi.monitorInfo.rcWork,
             primary: mi.monitorInfo.dwFlags & MONITORINFOF_PRIMARY != 0,
         }
     })
+}
+
+/// Device interface path of the monitor, e.g. `\\?\DISPLAY#XMI27B2#5&...&UID4353#{...}`.
+fn monitor_id(device: &[u16]) -> Option<String> {
+    let mut dd = DISPLAY_DEVICEW { cb: size_of::<DISPLAY_DEVICEW>() as u32, ..Default::default() };
+    unsafe { EnumDisplayDevicesW(PCWSTR(device.as_ptr()), 0, &mut dd, EDD_GET_DEVICE_INTERFACE_NAME) }.as_bool().then_some(())?;
+    let n = dd.DeviceID.iter().position(|c| *c == 0).unwrap_or(dd.DeviceID.len());
+    (n > 0).then(|| String::from_utf16_lossy(&dd.DeviceID[..n]))
+}
+
+impl Mon {
+    /// Saved monitors are ids; configs from before 0.6.3 hold the device name.
+    fn is(&self, saved: &str) -> bool { self.id == saved || self.name == saved }
 }
 
 fn rect(h: HWND) -> RECT {
@@ -593,7 +610,7 @@ fn place(a: &mut App, i: usize) {
     let mons = monitors();
     let id = a.wins[i].id.clone();
     let gc = a.cfg.g(&id).clone();
-    let Some(m) = mons.iter().find(|m| Some(&m.name) == gc.monitor.as_ref()).or(mons.iter().find(|m| m.primary)).or(mons.first()) else { return };
+    let Some(m) = mons.iter().find(|m| gc.monitor.as_ref().is_some_and(|s| m.is(s))).or(mons.iter().find(|m| m.primary)).or(mons.first()) else { return };
     let r = rect(a.wins[i].hwnd);
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let gap = (a.cfg.gap as f32 * scale_of(a.wins[i].hwnd)).round() as i32;
@@ -601,7 +618,7 @@ fn place(a: &mut App, i: usize) {
     let y = gc.y.map(|y| m.rc.top + y).unwrap_or_else(|| {
         // below the other auto-placed gadgets on this monitor
         let bottom = a.wins.iter().enumerate()
-            .filter(|(j, o)| *j != i && o.placed && a.cfg.gadgets.get(&o.id).is_none_or(|g| g.y.is_none() && g.monitor.as_ref().is_none_or(|n| *n == m.name)))
+            .filter(|(j, o)| *j != i && o.placed && a.cfg.gadgets.get(&o.id).is_none_or(|g| g.y.is_none() && g.monitor.as_ref().is_none_or(|n| m.is(n))))
             .map(|(_, o)| rect(o.hwnd).bottom)
             .max();
         bottom.map(|b| b + gap).unwrap_or(m.work.top + gap)
@@ -617,7 +634,7 @@ fn save_pos(a: &mut App, hwnd: HWND) {
     let r = rect(hwnd);
     let id = w.id.clone();
     let g = a.cfg.g(&id);
-    g.monitor = Some(m.name);
+    g.monitor = Some(m.id);
     g.x = Some(r.left - m.rc.left);
     g.y = Some(r.top - m.rc.top);
     a.cfg.save();
@@ -773,7 +790,7 @@ fn command(cmd: u32, target: Option<HWND>) {
             app(|a| { a.cfg.g(&id).enabled = false; a.cfg.save(); reload(a) });
         },
         c if (CMD_MONITOR..CMD_MONITOR + 100).contains(&c) => if let Some(h) = target {
-            let name = monitors().into_iter().nth((c - CMD_MONITOR) as usize).map(|m| m.name);
+            let name = monitors().into_iter().nth((c - CMD_MONITOR) as usize).map(|m| m.id);
             app(|a| {
                 let Some(i) = a.wins.iter().position(|w| w.hwnd == h) else { return };
                 let id = a.wins[i].id.clone();
