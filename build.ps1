@@ -1,6 +1,6 @@
 # Builds the gadgets (wasm), bundles them into the app and writes dist/ + registry/index.json.
 # Usage: ./build.ps1 [-Owner tu-usuario-github] [-Tag v0.1.0]
-param([string]$Owner = "deimisq", [string]$Tag = "v0.6.2")
+param([string]$Owner = "deimisq", [string]$Tag = "v0.6.3")
 $ErrorActionPreference = "Continue"  # cargo writes progress to stderr; failures are checked via $LASTEXITCODE
 Set-Location $PSScriptRoot
 

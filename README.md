@@ -57,7 +57,7 @@ rustup target add wasm32-unknown-unknown
 - `dist/<gadget>.wasm` (uno por gadget)
 - `registry/index.json` actualizado (ver [Publicar](#publicar-en-la-galería))
 
-Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.6.2`.
+Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.6.3`.
 
 ## Uso
 
@@ -268,7 +268,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
 
 ## Publicar en la galería
 
-1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.6.2`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
+1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.6.3`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
 2. `registry/index.json` es una lista de entradas (el script lo genera):
 
 ```json
@@ -280,7 +280,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
     "author": "yo",
     "description": "Hora actual",
     "icon": "\uE823",
-    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.6.2/hola.wasm",
+    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.6.3/hola.wasm",
     "sha256": "<hash SHA-256 del .wasm en minúsculas>"
   }
 ]
