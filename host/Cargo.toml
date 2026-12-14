@@ -15,6 +15,9 @@ windows-numerics = "0.101"
 [dependencies.windows]
 version = "0.101"
 features = [
+  "Foundation",
+  "Data_Xml_Dom",
+  "UI_Notifications",
   "Win32_Foundation",
   "Win32_Graphics_Direct2D",
   "Win32_Graphics_Direct2D_Common",

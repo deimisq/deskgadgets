@@ -50,7 +50,8 @@ Source: "..\dist\DeskGadgets.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\DeskGadgets"; Filename: "{app}\DeskGadgets.exe"
+; AppUserModelID: Windows only shows a desktop app's notifications when a Start menu shortcut carries its id (toast.rs)
+Name: "{autoprograms}\DeskGadgets"; Filename: "{app}\DeskGadgets.exe"; AppUserModelID: "DeskGadgets.App"
 Name: "{autodesktop}\DeskGadgets"; Filename: "{app}\DeskGadgets.exe"; Tasks: desktopicon
 
 [Registry]
@@ -115,5 +116,9 @@ end;
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
   if CurUninstallStep = usPostUninstall then
+  begin
     RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DeskGadgets');
+    // notification identity the app registers for itself (toast.rs)
+    RegDeleteKeyIncludingSubkeys(HKCU, 'Software\Classes\AppUserModelId\DeskGadgets.App');
+  end;
 end;

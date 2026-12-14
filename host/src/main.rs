@@ -4,6 +4,7 @@ mod engine;
 mod manager;
 mod package;
 mod render;
+mod toast;
 mod update;
 
 use package::{Entry, Installed, Manifest};
@@ -32,6 +33,7 @@ const WM_ENGINE: u32 = WM_APP + 1;
 const WM_TRAY: u32 = WM_APP + 2;
 const WM_JOB: u32 = WM_APP + 3;
 const WM_RERENDER: u32 = WM_APP + 4;
+const WM_TOAST_CLICK: u32 = WM_APP + 5;
 const WM_MOUSELEAVE: u32 = 0x02A3;
 
 const DEFAULT_REGISTRY: &str = "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/index.json";
@@ -205,6 +207,8 @@ struct App {
     notice: Option<Notice>,
     /// Gadget updates already notified this session ("id@version").
     notified: Vec<String>,
+    /// The last toast: kept alive so its click handler stays registered.
+    toast: Option<windows::UI::Notifications::ToastNotification>,
 }
 
 thread_local!(static APP: RefCell<Option<App>> = const { RefCell::new(None) });
@@ -295,8 +299,11 @@ fn main() {
             update: Update::Idle,
             notice: None,
             notified: Vec::new(),
+            toast: None,
         };
         tray(&a, NIM_ADD);
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED); // toasts are WinRT
+        toast::register();
         update::clean();
         // first check a minute after start (not to slow down login), then every 6 h
         SetTimer(Some(main), TIMER_FIRST_CHECK, 60_000, None);
@@ -931,9 +938,14 @@ fn notify_gadget_updates(a: &mut App, entries: &[Entry]) {
     }
 }
 
-/// Windows notification from the tray icon; a click on it arrives as NIN_BALLOONUSERCLICK.
+/// Windows notification: a toast (its click posts WM_TOAST_CLICK), or the tray balloon
+/// (click arrives as NIN_BALLOONUSERCLICK) where toasts are not available.
 fn notify(a: &mut App, kind: Notice, title: &str, text: &str) {
     a.notice = Some(kind);
+    match toast::show(title, text, || post_main(WM_TOAST_CLICK)) {
+        Ok(t) => { a.toast = Some(t); return; }
+        Err(e) => log(&format!("toast no disponible ({}), uso la bandeja", e.message())),
+    }
     let mut nid = NOTIFYICONDATAW {
         cbSize: size_of::<NOTIFYICONDATAW>() as u32,
         hWnd: a.main,
@@ -951,6 +963,14 @@ fn notify(a: &mut App, kind: Notice, title: &str, text: &str) {
     }
     if !unsafe { Shell_NotifyIconW(NIM_MODIFY, &nid) }.as_bool() {
         log(&format!("notificación no mostrada: {title}"));
+    }
+}
+
+fn on_notice_click() {
+    match app(|a| a.notice.take()).flatten() {
+        Some(Notice::AppUpdate) => install_update(),
+        Some(Notice::GadgetUpdates) => { app(manager::open); manager::act("tab:gallery"); }
+        None => {}
     }
 }
 
@@ -1090,15 +1110,12 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             match lp.0 as u32 & 0xFFFF {
                 WM_RBUTTONUP | WM_CONTEXTMENU => show_menu(None),
                 WM_LBUTTONUP => { app(manager::open); }
-                NIN_BALLOONUSERCLICK => match app(|a| a.notice.take()).flatten() {
-                    Some(Notice::AppUpdate) => install_update(),
-                    Some(Notice::GadgetUpdates) => { app(manager::open); manager::act("tab:gallery"); }
-                    None => {}
-                },
+                NIN_BALLOONUSERCLICK => on_notice_click(),
                 _ => {}
             }
             LRESULT(0)
         }
+        WM_TOAST_CLICK => { on_notice_click(); LRESULT(0) }
         WM_TIMER => {
             if wp.0 == TIMER_FIRST_CHECK {
                 let _ = unsafe { KillTimer(Some(h), TIMER_FIRST_CHECK) };
