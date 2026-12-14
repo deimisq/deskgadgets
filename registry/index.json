@@ -2,12 +2,12 @@
     {
         "id":  "clock",
         "name":  "Reloj",
-        "version":  "0.2.0",
+        "version":  "0.3.0",
         "author":  "DeskGadgets",
-        "description":  "Hora y fecha",
-        "icon":  "",
+        "description":  "Hora con segundero, fecha, semana actual, nÃºmero de semana y cuÃ¡nto queda del dÃ­a y del aÃ±o",
+        "icon":  "î £",
         "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.6.1/clock.wasm",
-        "sha256":  "7de4aa296f80fcd52f1949374c96c36359ae57b11e15a15461ea5b643eda8d45"
+        "sha256":  "a4f5612b0b0976a2ac4542556d7151619daa5c069afe4d9083d6416c6d47d693"
     },
     {
         "id":  "logitech",

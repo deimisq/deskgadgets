@@ -235,6 +235,11 @@ fn installed(a: &App) -> Value {
 }
 
 fn gallery(a: &App) -> Value {
+    // the app's own update sits beside the gadgets' updates, not only in Ajustes
+    col(10.0, vec![updates(a), gallery_list(a)])
+}
+
+fn gallery_list(a: &App) -> Value {
     let footer = || row(8.0, vec![
         wrap(&format!("Fuente: {}", a.cfg.registry()), 11.0, "faint"),
         button("Actualizar galería", "ghost", &format!("c:{CMD_GALLERY_LOAD}")),

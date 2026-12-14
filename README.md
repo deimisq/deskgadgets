@@ -2,7 +2,7 @@
 
 Gadgets de escritorio para Windows, ligeros y de código abierto. El anfitrión es una aplicación nativa en Rust que dibuja con Direct2D/DirectWrite sobre ventanas con transparencia por píxel. Los gadgets son plugins de **WebAssembly** aislados en un sandbox: un único archivo `.wasm` que se instala, se actualiza y se quita sin tocar el anfitrión.
 
-Incluye tres gadgets de serie: **Reloj**, **Sistema** (CPU, GPU, RAM, discos, red, tiempo encendido) y **Logitech** (batería y estado de tus dispositivos vía G HUB).
+Incluye tres gadgets de serie: **Reloj** (hora con segundero, fecha, semana actual, número de semana y cuánto queda del día y del año), **Sistema** (CPU, GPU, RAM, discos, red, tiempo encendido) y **Logitech** (batería y estado de tus dispositivos vía G HUB).
 
 ## Características
 
@@ -81,7 +81,7 @@ El icono de la aplicación va incrustado en el `.exe` (`host/app.rc`, `host/asse
 Ventana de gestión de la propia aplicación. Se cierra con **Esc** o con la **X**; se arrastra desde cualquier zona que no sea clicable. Tiene tres pestañas:
 
 - **Instalados**: una tarjeta por gadget con su nombre, versión, autor, descripción y los **permisos** que solicita. Cada tarjeta ofrece el interruptor de activar/desactivar, el interruptor **Siempre encima**, el interruptor **Bloqueado**, los botones de **monitor** (uno por pantalla, si hay más de una), **Restablecer** y el botón de **desinstalar** (papelera).
-- **Galería**: carga el índice en línea e **instala** o **actualiza** gadgets con un clic (con la confirmación de permisos habitual).
+- **Galería**: arriba, la versión de DeskGadgets con **Buscar ahora** / **Instalar**; debajo, el índice en línea para **instalar** o **actualizar** gadgets con un clic (con la confirmación de permisos habitual).
 - **Ajustes**: sección *Actualizaciones* (versión, **Buscar ahora** / **Instalar**, búsqueda automática), sección *Colocación* (**Bloquear todos los gadgets**, **Acoplar automáticamente**, **Espaciado**, **Organizar**) y sección *General*: **Iniciar con Windows**, **Ocultar gadgets**, **Instalar desde archivo**, **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
 
 Menú de un gadget (clic derecho sobre él):
