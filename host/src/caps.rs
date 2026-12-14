@@ -29,6 +29,9 @@ pub struct Caps {
     sys: Sampler,
     stats: Option<(Instant, Value)>,
     ghub: Option<WebSocket<TcpStream>>,
+    /// Last failed G HUB attempt: gadgets poll every few seconds, and a hung G HUB
+    /// would otherwise block every gadget's update for the read timeout each time.
+    ghub_failed: Option<Instant>,
 }
 
 impl Caps {
@@ -58,6 +61,9 @@ impl Caps {
     /// Read-only GET to the G HUB agent websocket. Null = path does not exist for that device.
     fn ghub_get(&mut self, path: &str) -> Value {
         if self.ghub.is_none() {
+            if self.ghub_failed.is_some_and(|t| t.elapsed() < Duration::from_secs(15)) {
+                return json!({ "error": "G HUB no disponible" });
+            }
             self.ghub = ghub_connect();
         }
         let r = self.ghub.as_mut().and_then(|ws| {
@@ -71,7 +77,8 @@ impl Caps {
             }
         });
         r.unwrap_or_else(|| {
-            self.ghub = None; // reconnect next time
+            self.ghub = None; // reconnect after a pause
+            self.ghub_failed = Some(Instant::now());
             json!({ "error": "G HUB no disponible" })
         })
     }

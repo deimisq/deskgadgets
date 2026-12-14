@@ -1,9 +1,9 @@
 //! Logitech devices through the local G HUB service.
 use gadget_sdk::{host, json, ui::*, Value};
 
-gadget_sdk::gadget!(r#"{"id":"logitech","name":"Logitech","version":"0.2.0","author":"DeskGadgets",
+gadget_sdk::gadget!(r#"{"id":"logitech","name":"Logitech","version":"0.3.0","author":"DeskGadgets",
   "description":"Batería, autonomía, carga y conexión de tus dispositivos Logitech (vía G HUB)",
-  "icon":"\uE772","interval_ms":30000,"width":300,"permissions":["logitech"]}"#, update);
+  "icon":"\uE772","interval_ms":3000,"width":300,"permissions":["logitech"]}"#, update);
 
 pub struct Device {
     name: String,

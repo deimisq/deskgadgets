@@ -12,12 +12,12 @@
     {
         "id":  "logitech",
         "name":  "Logitech",
-        "version":  "0.2.0",
+        "version":  "0.3.0",
         "author":  "DeskGadgets",
         "description":  "BaterÃ­a, autonomÃ­a, carga y conexiÃ³n de tus dispositivos Logitech (vÃ­a G HUB)",
         "icon":  "",
         "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.6.0/logitech.wasm",
-        "sha256":  "6d0947e1f7e36f1797239380dbc7b0050d5a29e8ce956a3aa5f5fd9691597f73"
+        "sha256":  "b9d6ea22f860f3970b58598b1b23ad8a36fe4a682e69438a8734000dbeeff3c2"
     },
     {
         "id":  "system",
