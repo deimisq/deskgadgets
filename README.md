@@ -26,7 +26,16 @@ Descarga **`DeskGadgets-Setup-<versión>.exe`** de la [última release](https://
 
 Crea el acceso en el menú Inicio, y opcionalmente en el escritorio y el inicio con Windows. Se desinstala desde *Configuración → Aplicaciones*. Si DeskGadgets está abierto, el instalador y el desinstalador lo cierran solos. Tu configuración y tus gadgets (`%APPDATA%\DeskGadgets`) se conservan al desinstalar.
 
-`DeskGadgets.exe` también se publica suelto, por si prefieres usarlo sin instalar.
+`DeskGadgets.exe` también se publica suelto, por si prefieres usarlo sin instalar (sin instalar no hay notificaciones de Windows: Windows solo las muestra a apps con acceso en el menú Inicio).
+
+### Actualizaciones
+
+Desde la v0.6.0, DeskGadgets busca versiones nuevas en las releases de GitHub un minuto después de arrancar y luego cada 6 horas:
+
+- **App**: descarga el instalador nuevo, comprueba su SHA-256 con el que publica GitHub y te avisa con una notificación de Windows. Al hacer clic (o con **Instalar** en *Ajustes* o en el menú de la bandeja) te pregunta, se cierra, se actualiza y se vuelve a abrir. En una instalación para todos los usuarios Windows pide permiso de administrador.
+- **Gadgets**: si la galería tiene una versión más nueva de un gadget instalado, te avisa una vez; al hacer clic se abre la *Galería* para actualizarlo (con la confirmación de permisos habitual).
+
+En *Ajustes → Actualizaciones* puedes buscar al momento o desactivar la búsqueda automática.
 
 ## Requisitos
 
@@ -48,7 +57,7 @@ rustup target add wasm32-unknown-unknown
 - `dist/<gadget>.wasm` (uno por gadget)
 - `registry/index.json` actualizado (ver [Publicar](#publicar-en-la-galería))
 
-Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.5.0`.
+Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.6.0`.
 
 ## Uso
 
@@ -73,7 +82,7 @@ Ventana de gestión de la propia aplicación. Se cierra con **Esc** o con la **X
 
 - **Instalados**: una tarjeta por gadget con su nombre, versión, autor, descripción y los **permisos** que solicita. Cada tarjeta ofrece el interruptor de activar/desactivar, el interruptor **Siempre encima**, el interruptor **Bloqueado**, los botones de **monitor** (uno por pantalla, si hay más de una), **Restablecer** y el botón de **desinstalar** (papelera).
 - **Galería**: carga el índice en línea e **instala** o **actualiza** gadgets con un clic (con la confirmación de permisos habitual).
-- **Ajustes**: sección *Colocación* (**Bloquear todos los gadgets**, **Acoplar automáticamente**, **Espaciado**, **Organizar**) y sección *General*: **Iniciar con Windows**, **Ocultar gadgets**, **Instalar desde archivo**, **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
+- **Ajustes**: sección *Actualizaciones* (versión, **Buscar ahora** / **Instalar**, búsqueda automática), sección *Colocación* (**Bloquear todos los gadgets**, **Acoplar automáticamente**, **Espaciado**, **Organizar**) y sección *General*: **Iniciar con Windows**, **Ocultar gadgets**, **Instalar desde archivo**, **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
 
 Menú de un gadget (clic derecho sobre él):
 
@@ -96,7 +105,8 @@ Archivos de datos en `%APPDATA%\DeskGadgets\`:
 | Ruta | Contenido |
 |------|-----------|
 | `gadgets\*.wasm` | Gadgets instalados (`<id>.wasm`) |
-| `config.json` | `registry_url`, `lock_all`, `snap`, `gap`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y`, `locked`, `width`, `height` |
+| `config.json` | `registry_url`, `lock_all`, `snap`, `gap`, `auto_update`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y`, `locked`, `width`, `height` |
+| `updates\` | Instalador descargado de la última versión (se borra al arrancar) |
 | `log.txt` | Registro del anfitrión (errores de dibujo), útil al desarrollar |
 
 Para usar tu propia galería, cambia `registry_url` en `config.json`. El valor por defecto apunta a `https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/index.json`; sustituye `OWNER` por el usuario/organización de tu repositorio (compilado en `host/src/main.rs`).
@@ -258,7 +268,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
 
 ## Publicar en la galería
 
-1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.5.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
+1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.6.0`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
 2. `registry/index.json` es una lista de entradas (el script lo genera):
 
 ```json
@@ -270,7 +280,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
     "author": "yo",
     "description": "Hora actual",
     "icon": "\uE823",
-    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.5.0/hola.wasm",
+    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.6.0/hola.wasm",
     "sha256": "<hash SHA-256 del .wasm en minúsculas>"
   }
 ]
@@ -306,6 +316,7 @@ MIT.
 
 **DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/GPU/RAM/disks/network/uptime) and Logitech (battery and status through G HUB, which must be installed). Gadgets snap to each other at a fixed gap while dragging or resizing (hold Alt to move freely), can be auto-arranged in a column, resized, and locked globally or one by one.
 
+- **Updates**: from v0.6.0 the app checks GitHub releases every 6 h, downloads and SHA-256-verifies the new installer, and notifies (Windows toast); gadget updates in the gallery are notified too.
 - **Install**: run `DeskGadgets-Setup-<version>.exe` from the latest release; it asks whether to install for the current user (`%LOCALAPPDATA%\Programs`, no admin) or for all users (`Program Files`, admin).
 - **Build**: `rustup target add wasm32-unknown-unknown`, then `./build.ps1`. Output goes to `dist/` (the installer needs Inno Setup 6).
 - **Use**: tray icon (left click opens the "Centro de gadgets" management window, also opened automatically on first run; right click opens the menu); right-click a gadget for "Siempre encima" (always on top vs. desktop mode) and "Mostrar en" (monitor); drag to move. Config lives in `%APPDATA%\DeskGadgets\config.json`.
