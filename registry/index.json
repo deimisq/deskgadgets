@@ -12,12 +12,12 @@
     {
         "id":  "logitech",
         "name":  "Logitech",
-        "version":  "0.3.0",
+        "version":  "0.4.0",
         "author":  "DeskGadgets",
-        "description":  "Bater\u00eda, autonom\u00eda, carga y conexi\u00f3n de tus dispositivos Logitech (v\u00eda G HUB)",
+        "description":  "Bater\u00eda, autonom\u00eda, carga y conexi\u00f3n de tus dispositivos Logitech (v\u00eda G HUB), con aviso de bater\u00eda baja",
         "icon":  "\ue772",
-        "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/logitech-0.3.0.wasm",
-        "sha256":  "2a66e402eca88b357b243b8c5787e4e6e481bf3e58fac3fd028ea0b0182f9458"
+        "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/logitech-0.4.0.wasm",
+        "sha256":  "e286d4db05e8683a491c9490f4e170780086b861762b85da0b2a3606ec7c6d30"
     },
     {
         "id":  "media",

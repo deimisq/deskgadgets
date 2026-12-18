@@ -1047,7 +1047,7 @@ fn notify_gadget_updates(a: &mut App, entries: &[Entry]) {
 /// (click arrives as NIN_BALLOONUSERCLICK) where toasts are not available.
 fn notify(a: &mut App, kind: Notice, title: &str, text: &str) {
     a.notice = Some(kind);
-    match toast::show(title, text, || post_main(WM_TOAST_CLICK)) {
+    match toast::show(title, text, "", || post_main(WM_TOAST_CLICK)) {
         Ok(t) => { a.toast = Some(t); return; }
         Err(e) => log(&format!("toast no disponible ({}), uso la bandeja", e.message())),
     }

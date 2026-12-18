@@ -28,6 +28,7 @@ pub const PERMISSIONS: &[(&str, &str)] = &[
     ("system", "Leer uso de CPU, GPU, memoria, discos y red"),
     ("logitech", "Leer tus dispositivos Logitech desde G HUB"),
     ("media", "Ver lo que se reproduce (música y vídeo) y pausarlo o cambiar de pista"),
+    ("notify", "Mostrarte notificaciones de Windows"),
 ];
 
 #[derive(Default)]

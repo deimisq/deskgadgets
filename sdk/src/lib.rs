@@ -76,6 +76,12 @@ pub mod host {
     pub fn save(v: &Value) {
         call("storage.set", &serde_json::json!({ "value": v }));
     }
+
+    /// Shows a Windows notification signed with the gadget's name (permission `notify`, app 0.10+).
+    /// At most one every 30 s: returns false if it was not shown.
+    pub fn notify(title: &str, text: &str) -> bool {
+        call("notify.show", &serde_json::json!({ "title": title, "text": text }))["ok"] == true
+    }
 }
 
 /// Builders for the UI tree. Every node is plain JSON, so you can also write it by hand.

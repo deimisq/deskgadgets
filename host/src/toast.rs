@@ -30,9 +30,11 @@ pub fn register() {
 
 /// Shows a toast; `on_click` runs on a Windows thread pool thread when the user clicks it.
 /// Keep the returned toast alive for as long as the click should be handled.
-pub fn show(title: &str, text: &str, on_click: impl Fn() + Send + Sync + 'static) -> windows::core::Result<ToastNotification> {
+/// `from` (may be empty) is shown in small print: which gadget sent it.
+pub fn show(title: &str, text: &str, from: &str, on_click: impl Fn() + Send + Sync + 'static) -> windows::core::Result<ToastNotification> {
+    let from = if from.is_empty() { String::new() } else { format!("<text placement=\"attribution\">{}</text>", escape(from)) };
     let xml = format!(
-        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text></binding></visual></toast>",
+        "<toast><visual><binding template=\"ToastGeneric\"><text>{}</text><text>{}</text>{from}</binding></visual></toast>",
         escape(title), escape(text)
     );
     let doc = XmlDocument::new()?;

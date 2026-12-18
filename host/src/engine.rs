@@ -6,6 +6,7 @@
 //! export: update()  — called every `interval_ms`, and right away after a click or a settings change.
 //! Per-gadget methods of `call` (no permission needed): `ui.action` (next click, or null),
 //! `settings.get` (the values of the manifest's `settings`), `storage.get` / `storage.set` (one JSON value, kept on disk).
+//! `notify.show` (permission `notify`) shows a Windows notification signed with the gadget's name.
 use crate::caps::Caps;
 use crate::package::{self, Manifest};
 use serde_json::{json, Value};
@@ -23,6 +24,8 @@ const MAX_MEMORY: usize = 64 << 20;
 const MAX_UI_BYTES: usize = 1 << 20;
 const MAX_STORAGE_BYTES: usize = 64 << 10;
 const MAX_PENDING_ACTIONS: usize = 16;
+/// A gadget may notify at most once in this time, so a buggy one cannot flood the screen.
+const NOTIFY_EVERY: Duration = Duration::from_secs(30);
 
 pub enum Cmd {
     /// Package paths with their current settings values.
@@ -50,6 +53,8 @@ struct Data {
     actions: VecDeque<String>,
     settings: Value,
     storage: PathBuf,
+    name: String,
+    last_notify: Option<Instant>,
 }
 
 struct Gadget {
@@ -158,6 +163,8 @@ fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>, settings: Valu
         actions: VecDeque::new(),
         settings,
         storage: data_dir.join(format!("{id}.json")), // id is validated: [a-z0-9_-]
+        name: m.name.clone(),
+        last_notify: None,
     };
     let mut store = Store::new(engine, data);
     store.limiter(|d| &mut d.limits);
@@ -173,6 +180,7 @@ fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>, settings: Valu
             "settings.get" => d.settings.clone(),
             "storage.get" => std::fs::read(&d.storage).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null),
             "storage.set" => storage_set(&d.storage, &args["value"]),
+            "notify.show" => notify(d, &args),
             _ => d.caps.borrow_mut().call(&method, &args, &d.perms),
         };
         d.pending = result.to_string().into_bytes();
@@ -193,6 +201,25 @@ fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>, settings: Valu
     let instance = linker.instantiate_and_start(&mut store, &module).map_err(|e| err(format!("no se pudo iniciar: {e}")))?;
     let update = instance.get_typed_func::<(), ()>(&store, "update").map_err(|_| err("falta la función 'update'".into()))?;
     Ok(Gadget { id, interval: Duration::from_millis(m.interval_ms), due: Instant::now(), store, update, broken: false })
+}
+
+fn notify(d: &mut Data, args: &Value) -> Value {
+    if !d.perms.iter().any(|p| p == "notify") {
+        return json!({ "error": "permiso 'notify' no declarado en el manifiesto" });
+    }
+    if d.last_notify.is_some_and(|t| t.elapsed() < NOTIFY_EVERY) {
+        return json!({ "error": format!("como máximo una notificación cada {} s", NOTIFY_EVERY.as_secs()) });
+    }
+    let cut = |k: &str, n: usize| args[k].as_str().unwrap_or("").chars().take(n).collect::<String>();
+    let (title, text) = (cut("title", 80), cut("text", 240));
+    if title.is_empty() {
+        return json!({ "error": "falta title" });
+    }
+    d.last_notify = Some(Instant::now());
+    match crate::toast::show(&title, &text, &d.name, || {}) {
+        Ok(_) => json!({ "ok": true }),
+        Err(e) => json!({ "error": e.message() }),
+    }
 }
 
 fn storage_set(path: &Path, v: &Value) -> Value {
