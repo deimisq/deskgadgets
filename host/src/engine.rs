@@ -63,6 +63,8 @@ struct Gadget {
 
 /// `data_dir`: where each gadget's `storage.set` value is kept, as `<id>.json`.
 pub fn run(rx: Receiver<Cmd>, outbox: Outbox, data_dir: PathBuf, notify: impl Fn()) {
+    // media.* uses WinRT, which needs COM on this thread
+    let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
     let mut cfg = Config::default();
     cfg.consume_fuel(true);
     let engine = Engine::new(&cfg);

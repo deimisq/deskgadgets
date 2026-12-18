@@ -44,6 +44,7 @@ const BUNDLED: &[&[u8]] = &[
     include_bytes!("../bundled/clock.wasm"),
     include_bytes!("../bundled/system.wasm"),
     include_bytes!("../bundled/logitech.wasm"),
+    include_bytes!("../bundled/media.wasm"),
 ];
 
 // menu command ids

@@ -5,7 +5,12 @@ use std::net::TcpStream;
 use std::time::{Duration, Instant};
 use tungstenite::{client::IntoClientRequest, Message, WebSocket};
 use windows::core::PCWSTR;
+use windows::Media::Control::{
+    GlobalSystemMediaTransportControlsSessionManager as MediaManager,
+    GlobalSystemMediaTransportControlsSessionPlaybackStatus as PlaybackStatus,
+};
 use windows::Win32::Foundation::FILETIME;
+use windows::Win32::System::SystemInformation::GetSystemTimeAsFileTime;
 use windows::Win32::Globalization::{GetDateFormatEx, GetTimeFormatEx, DATE_LONGDATE, TIME_NOSECONDS};
 use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB_IF_TABLE2};
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
@@ -22,6 +27,7 @@ use windows::Win32::System::Performance::{
 pub const PERMISSIONS: &[(&str, &str)] = &[
     ("system", "Leer uso de CPU, GPU, memoria, discos y red"),
     ("logitech", "Leer tus dispositivos Logitech desde G HUB"),
+    ("media", "Ver lo que se reproduce (música y vídeo) y pausarlo o cambiar de pista"),
 ];
 
 #[derive(Default)]
@@ -32,6 +38,7 @@ pub struct Caps {
     /// Last failed G HUB attempt: gadgets poll every few seconds, and a hung G HUB
     /// would otherwise block every gadget's update for the read timeout each time.
     ghub_failed: Option<Instant>,
+    media: Option<MediaManager>,
 }
 
 impl Caps {
@@ -50,12 +57,34 @@ impl Caps {
                 }
                 self.stats.as_ref().unwrap().1.clone()
             }
+            "media.get" => self.media().and_then(|m| media_now(&m).ok()).unwrap_or(Value::Null),
+            "media.control" => match (self.media().and_then(|m| m.GetCurrentSession().ok()), args["cmd"].as_str()) {
+                (Some(s), Some(cmd)) => {
+                    let r = match cmd {
+                        "toggle" => s.TryTogglePlayPauseAsync(),
+                        "next" => s.TrySkipNextAsync(),
+                        "prev" => s.TrySkipPreviousAsync(),
+                        _ => return json!({ "error": "cmd: toggle, next o prev" }),
+                    };
+                    json!({ "ok": r.and_then(|op| op.join()).unwrap_or(false) })
+                }
+                (None, _) => json!({ "error": "no hay nada reproduciéndose" }),
+                _ => json!({ "error": "falta cmd" }),
+            },
             "logitech.get" => match args["path"].as_str() {
                 Some(p) if p.starts_with('/') && p.len() < 200 => self.ghub_get(p),
                 _ => json!({ "error": "path inválido" }),
             },
             _ => json!({ "error": format!("método desconocido: {method}") }),
         }
+    }
+
+    /// The system media session manager, created on first use.
+    fn media(&mut self) -> Option<MediaManager> {
+        if self.media.is_none() {
+            self.media = MediaManager::RequestAsync().and_then(|op| op.join()).ok();
+        }
+        self.media.clone()
     }
 
     /// Read-only GET to the G HUB agent websocket. Null = path does not exist for that device.
@@ -82,6 +111,49 @@ impl Caps {
             json!({ "error": "G HUB no disponible" })
         })
     }
+}
+
+/// What the current media session (the one Windows shows in its media flyout) is playing.
+fn media_now(m: &MediaManager) -> windows::core::Result<Value> {
+    let s = m.GetCurrentSession()?;
+    let props = s.TryGetMediaPropertiesAsync()?.join()?;
+    let info = s.GetPlaybackInfo()?;
+    let ctl = info.Controls()?;
+    let playing = info.PlaybackStatus()? == PlaybackStatus::Playing;
+    let tl = s.GetTimelineProperties()?;
+    let secs = |t: windows::Foundation::TimeSpan| t.duration as f64 / 1e7;
+    let mut position = secs(tl.Position()?) - secs(tl.StartTime()?);
+    if playing {
+        // apps report the position only now and then: add the time since that report
+        let now = unsafe { GetSystemTimeAsFileTime() };
+        let now = ((now.dwHighDateTime as i64) << 32 | now.dwLowDateTime as i64) as f64;
+        position += ((now - tl.LastUpdatedTime()?.universal_time as f64) / 1e7).max(0.0);
+    }
+    let duration = secs(tl.EndTime()?) - secs(tl.StartTime()?);
+    Ok(json!({
+        "title": props.Title()?.to_string_lossy(),
+        "artist": props.Artist()?.to_string_lossy(),
+        "album": props.AlbumTitle()?.to_string_lossy(),
+        "app": app_name(&s.SourceAppUserModelId()?.to_string_lossy()),
+        "playing": playing,
+        "position": if duration > 0.0 { position.clamp(0.0, duration) } else { 0.0 },
+        "duration": duration.max(0.0),
+        "can_toggle": ctl.IsPlayPauseToggleEnabled()?,
+        "can_next": ctl.IsNextEnabled()?,
+        "can_prev": ctl.IsPreviousEnabled()?,
+    }))
+}
+
+/// "Spotify.exe" → "Spotify", "MSEdge" → "Edge", "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic" → "Reproductor multimedia".
+fn app_name(aumid: &str) -> String {
+    let l = aumid.to_ascii_lowercase();
+    let known = [("spotify", "Spotify"), ("chrome", "Chrome"), ("msedge", "Edge"), ("firefox", "Firefox"), ("zunemusic", "Reproductor multimedia"),
+        ("vlc", "VLC"), ("brave", "Brave"), ("opera", "Opera"), ("youtube", "YouTube Music"), ("applemusic", "Apple Music")];
+    if let Some((_, n)) = known.iter().find(|(k, _)| l.contains(k)) {
+        return n.to_string();
+    }
+    let base = aumid.rsplit(['!', '\\']).next().unwrap_or(aumid);
+    base.strip_suffix(".exe").or(base.strip_suffix(".EXE")).unwrap_or(base).to_string()
 }
 
 fn ghub_connect() -> Option<WebSocket<TcpStream>> {
@@ -295,6 +367,13 @@ fn counter_items(c: PDH_HCOUNTER) -> Vec<(String, f64)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn names_media_apps() {
+        assert_eq!(super::app_name("Spotify.exe"), "Spotify");
+        assert_eq!(super::app_name("Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic"), "Reproductor multimedia");
+        assert_eq!(super::app_name("C:\\Apps\\foobar2000.exe"), "foobar2000");
+    }
+
     #[test]
     fn gpu_load_is_busiest_engine_type_of_the_adapter() {
         let luid = "luid_0x00000000_0x0000d1f4";

@@ -20,6 +20,16 @@
         "sha256":  "2a66e402eca88b357b243b8c5787e4e6e481bf3e58fac3fd028ea0b0182f9458"
     },
     {
+        "id":  "media",
+        "name":  "Reproductor",
+        "version":  "0.1.0",
+        "author":  "DeskGadgets",
+        "description":  "Lo que suena en Spotify, el navegador u otra app, con pausa, anterior y siguiente",
+        "icon":  "\ue8d6",
+        "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/media-0.1.0.wasm",
+        "sha256":  "dbb76341c9a35bc182559e49b46b9c9e939943979f8e77bb39f3df18ca32a5b3"
+    },
+    {
         "id":  "system",
         "name":  "Sistema",
         "version":  "0.3.0",

@@ -1,0 +1,12 @@
+[package]
+name = "gadget-media"
+# not the app version: bumping the app must not change the .wasm (the gallery keeps each published file)
+version = "0.1.0"
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+gadget-sdk = { path = "../../sdk" }

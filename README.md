@@ -2,7 +2,7 @@
 
 Gadgets de escritorio para Windows, ligeros y de código abierto. El anfitrión es una aplicación nativa en Rust que dibuja con Direct2D/DirectWrite sobre ventanas con transparencia por píxel. Los gadgets son plugins de **WebAssembly** aislados en un sandbox: un único archivo `.wasm` que se instala, se actualiza y se quita sin tocar el anfitrión.
 
-Incluye tres gadgets de serie: **Reloj** (hora con segundero, fecha, semana actual, número de semana, cuánto queda del día y del año, y cronómetro; con opciones de formato y secciones), **Sistema** (CPU, GPU, RAM, discos, red, tiempo encendido) y **Logitech** (batería y estado de tus dispositivos vía G HUB).
+Incluye cuatro gadgets de serie: **Reloj** (hora con segundero, fecha, semana actual, número de semana, cuánto queda del día y del año, y cronómetro; con opciones de formato y secciones), **Sistema** (CPU, GPU, RAM, discos, red, tiempo encendido), **Logitech** (batería y estado de tus dispositivos vía G HUB) y **Reproductor** (lo que suena en Spotify, el navegador u otra app, con anterior, pausa y siguiente).
 
 ## Características
 
@@ -241,6 +241,17 @@ Los errores devuelven `{"error": "..."}`.
 
 **`logitech.get`** (permiso `logitech`). Argumento `{"path": "/..."}` (debe empezar por `/`, menos de 200 caracteres). Hace un GET de solo lectura al agente local de G HUB y devuelve su `payload`; `null` si la ruta no existe para ese dispositivo; `{"error":"G HUB no disponible"}` si no se puede conectar. Rutas usadas por el gadget incluido: `/devices/list` y `/battery/<id>/state`.
 
+**`media.get`** (permiso `media`, desde la app 0.8). La sesión multimedia actual de Windows (la del panel de volumen), o `null` si no hay ninguna:
+
+```json
+{"title":"Canción","artist":"Artista","album":"Álbum","app":"Spotify","playing":true,
+ "position":83.4,"duration":215.0,"can_toggle":true,"can_next":true,"can_prev":true}
+```
+
+`position` y `duration` en segundos (0 si la app no los informa); la posición se extrapola mientras suena.
+
+**`media.control`** (permiso `media`). Argumento `{"cmd": "toggle" | "next" | "prev"}`; devuelve `{"ok": true|false}`.
+
 **`log`** (sin permiso). Acepta un texto; actualmente el anfitrión lo descarta.
 
 Métodos propios de cada gadget (sin permiso, desde la app 0.7; las versiones anteriores devuelven `{"error": ...}`, así que usa valores por defecto):
@@ -255,6 +266,7 @@ Métodos propios de cada gadget (sin permiso, desde la app 0.7; las versiones an
 |---------|------------------------|----------|
 | `system` | Leer uso de CPU, GPU, memoria, discos y red | `system.stats` |
 | `logitech` | Leer tus dispositivos Logitech desde G HUB | `logitech.get` |
+| `media` | Ver lo que se reproduce (música y vídeo) y pausarlo o cambiar de pista | `media.get`, `media.control` |
 
 `time.*` y `log` no requieren permiso. Llamar a un método sin su permiso devuelve un error.
 
@@ -334,13 +346,13 @@ MIT.
 
 ## English summary
 
-**DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/GPU/RAM/disks/network/uptime) and Logitech (battery and status through G HUB, which must be installed). Gadgets snap to each other at a fixed gap while dragging or resizing (hold Alt to move freely), can be auto-arranged in a column, resized, and locked globally or one by one.
+**DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/GPU/RAM/disks/network/uptime), Logitech (battery and status through G HUB, which must be installed) and Media player (what any app reports to Windows, with previous / play-pause / next). Gadgets snap to each other at a fixed gap while dragging or resizing (hold Alt to move freely), can be auto-arranged in a column, resized, and locked globally or one by one.
 
 - **Updates**: from v0.6.0 the app checks GitHub releases every 6 h, downloads and SHA-256-verifies the new installer, and notifies (Windows toast); gadget updates in the gallery are notified too.
 - **Install**: run `DeskGadgets-Setup-<version>.exe` from the latest release; it asks whether to install for the current user (`%LOCALAPPDATA%\Programs`, no admin) or for all users (`Program Files`, admin).
 - **Build**: `rustup target add wasm32-unknown-unknown`, then `./build.ps1`. Output goes to `dist/` (the installer needs Inno Setup 6).
 - **Use**: tray icon (left click opens the "Centro de gadgets" management window, also opened automatically on first run; right click opens the menu); right-click a gadget for "Siempre encima" (always on top vs. desktop mode) and "Mostrar en" (monitor); drag to move. Config lives in `%APPDATA%\DeskGadgets\config.json`.
-- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property; since app 0.7 a click on a gadget node with `action` reaches the gadget through `ui.action`). Since 0.7 a manifest may declare `settings` (bool or choice options shown in the gadget center, read with `settings.get`) and a gadget can keep one JSON value with `storage.get`/`storage.set`. In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
+- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property; since app 0.7 a click on a gadget node with `action` reaches the gadget through `ui.action`). Since 0.7 a manifest may declare `settings` (bool or choice options shown in the gadget center, read with `settings.get`) and a gadget can keep one JSON value with `storage.get`/`storage.set`. In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `media.get` / `media.control` (permission `media`, since 0.8), `log`.
 - **Gallery**: bump the gadget's manifest version, run `build.ps1` (it stores `registry/gadgets/<id>-<version>.wasm`) and push `registry/`; no app release is needed. Entries are `{id, name, version, author, url, sha256}` (optional `description` and `icon`) in `registry/index.json`.
 - **Security**: Wasm sandbox, 200M fuel per update, 64 MiB memory cap, install-time permission prompt, HTTPS-only downloads with SHA-256 check.
 - **Known limitations**: Win+D hides gadgets in desktop mode; only devices visible to G HUB (not Logi Options+); the G HUB websocket API is undocumented and may change; gadgets have no click interaction yet (`action` is only handled in the Centro de gadgets).
