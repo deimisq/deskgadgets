@@ -3,12 +3,15 @@
 //!   call(method_ptr, method_len, args_ptr, args_len) -> result_len   // JSON in, JSON out
 //!   take(dst_ptr)                                                     // copies the last result
 //!   ui(ptr, len)                                                      // submits the UI tree (JSON)
-//! export: update()  — called every `interval_ms`.
+//! export: update()  — called every `interval_ms`, and right away after a click or a settings change.
+//! Per-gadget methods of `call` (no permission needed): `ui.action` (next click, or null),
+//! `settings.get` (the values of the manifest's `settings`), `storage.get` / `storage.set` (one JSON value, kept on disk).
 use crate::caps::Caps;
 use crate::package::{self, Manifest};
 use serde_json::{json, Value};
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::collections::VecDeque;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
@@ -18,11 +21,17 @@ use wasmi::{Caller, Config, Engine, Extern, Linker, Module, Store, StoreLimits, 
 const FUEL_PER_UPDATE: u64 = 200_000_000; // stops runaway loops
 const MAX_MEMORY: usize = 64 << 20;
 const MAX_UI_BYTES: usize = 1 << 20;
+const MAX_STORAGE_BYTES: usize = 64 << 10;
+const MAX_PENDING_ACTIONS: usize = 16;
 
 pub enum Cmd {
-    Load(Vec<PathBuf>),
+    /// Package paths with their current settings values.
+    Load(Vec<(PathBuf, Value)>),
     Pause(bool),
     RefreshAll,
+    /// A click on an element with `action` in that gadget's window.
+    Action(String, String),
+    Settings(String, Value),
 }
 
 pub struct Output {
@@ -38,6 +47,9 @@ struct Data {
     pending: Vec<u8>,
     ui: Option<Vec<u8>>,
     limits: StoreLimits,
+    actions: VecDeque<String>,
+    settings: Value,
+    storage: PathBuf,
 }
 
 struct Gadget {
@@ -49,7 +61,8 @@ struct Gadget {
     broken: bool,
 }
 
-pub fn run(rx: Receiver<Cmd>, outbox: Outbox, notify: impl Fn()) {
+/// `data_dir`: where each gadget's `storage.set` value is kept, as `<id>.json`.
+pub fn run(rx: Receiver<Cmd>, outbox: Outbox, data_dir: PathBuf, notify: impl Fn()) {
     let mut cfg = Config::default();
     cfg.consume_fuel(true);
     let engine = Engine::new(&cfg);
@@ -66,8 +79,8 @@ pub fn run(rx: Receiver<Cmd>, outbox: Outbox, notify: impl Fn()) {
         match rx.recv_timeout(wait) {
             Ok(Cmd::Load(paths)) => {
                 gadgets.clear();
-                for p in paths {
-                    match load(&engine, &p, caps.clone()) {
+                for (p, settings) in paths {
+                    match load(&engine, &p, caps.clone(), settings, &data_dir) {
                         Ok(g) => gadgets.push(g),
                         Err((id, e)) => outbox.lock().unwrap().push(Output { id, ui: error_ui(&e) }),
                     }
@@ -76,6 +89,17 @@ pub fn run(rx: Receiver<Cmd>, outbox: Outbox, notify: impl Fn()) {
             }
             Ok(Cmd::Pause(p)) => paused = p,
             Ok(Cmd::RefreshAll) => gadgets.iter_mut().for_each(|g| g.due = Instant::now()),
+            Ok(Cmd::Action(id, action)) => if let Some(g) = gadgets.iter_mut().find(|g| g.id == id) {
+                let q = &mut g.store.data_mut().actions;
+                if q.len() < MAX_PENDING_ACTIONS {
+                    q.push_back(action);
+                }
+                g.due = Instant::now();
+            },
+            Ok(Cmd::Settings(id, v)) => if let Some(g) = gadgets.iter_mut().find(|g| g.id == id) {
+                g.store.data_mut().settings = v;
+                g.due = Instant::now();
+            },
             Err(RecvTimeoutError::Disconnected) => return,
             Err(RecvTimeoutError::Timeout) => {}
         }
@@ -115,7 +139,7 @@ pub fn error_ui(msg: &str) -> Value {
         {"t":"text","v":msg,"color":"dim","size":12,"wrap":true}]})
 }
 
-fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>) -> Result<Gadget, (String, String)> {
+fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>, settings: Value, data_dir: &Path) -> Result<Gadget, (String, String)> {
     let fallback_id = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
     let bytes = std::fs::read(path).map_err(|e| (fallback_id.clone(), e.to_string()))?;
     let m: Manifest = package::manifest(&bytes).map_err(|e| (fallback_id.clone(), e))?;
@@ -129,6 +153,9 @@ fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>) -> Result<Gadg
         pending: Vec::new(),
         ui: None,
         limits: StoreLimitsBuilder::new().memory_size(MAX_MEMORY).build(),
+        actions: VecDeque::new(),
+        settings,
+        storage: data_dir.join(format!("{id}.json")), // id is validated: [a-z0-9_-]
     };
     let mut store = Store::new(engine, data);
     store.limiter(|d| &mut d.limits);
@@ -139,7 +166,13 @@ fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>) -> Result<Gadg
         let method = read(&mut c, mp, ml).map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default();
         let args = read(&mut c, ap, al).and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null);
         let d = c.data_mut();
-        let result = d.caps.borrow_mut().call(&method, &args, &d.perms);
+        let result = match method.as_str() {
+            "ui.action" => d.actions.pop_front().map(Value::String).unwrap_or(Value::Null),
+            "settings.get" => d.settings.clone(),
+            "storage.get" => std::fs::read(&d.storage).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null),
+            "storage.set" => storage_set(&d.storage, &args["value"]),
+            _ => d.caps.borrow_mut().call(&method, &args, &d.perms),
+        };
         d.pending = result.to_string().into_bytes();
         d.pending.len() as u32
     }).map_err(|e| err(e.to_string()))?;
@@ -158,6 +191,18 @@ fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>) -> Result<Gadg
     let instance = linker.instantiate_and_start(&mut store, &module).map_err(|e| err(format!("no se pudo iniciar: {e}")))?;
     let update = instance.get_typed_func::<(), ()>(&store, "update").map_err(|_| err("falta la función 'update'".into()))?;
     Ok(Gadget { id, interval: Duration::from_millis(m.interval_ms), due: Instant::now(), store, update, broken: false })
+}
+
+fn storage_set(path: &Path, v: &Value) -> Value {
+    let bytes = v.to_string().into_bytes();
+    if bytes.len() > MAX_STORAGE_BYTES {
+        return json!({ "error": format!("máximo {} KB", MAX_STORAGE_BYTES >> 10) });
+    }
+    let tmp = path.with_extension("tmp"); // write then rename: a crash never leaves half a file
+    let ok = path.parent().is_some_and(|d| std::fs::create_dir_all(d).is_ok())
+        && std::fs::write(&tmp, &bytes).is_ok()
+        && std::fs::rename(&tmp, path).is_ok();
+    if ok { json!({ "ok": true }) } else { json!({ "error": "no se pudo guardar" }) }
 }
 
 fn read(c: &mut Caller<'_, Data>, ptr: u32, len: u32) -> Option<Vec<u8>> {

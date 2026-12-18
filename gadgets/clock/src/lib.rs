@@ -1,8 +1,13 @@
 use gadget_sdk::{host, json, ui::*, Value};
 
-gadget_sdk::gadget!(r#"{"id":"clock","name":"Reloj","version":"0.3.0","author":"DeskGadgets",
-  "description":"Hora con segundero, fecha, semana actual, número de semana y cuánto queda del día y del año",
-  "icon":"","interval_ms":1000,"width":280,"permissions":[]}"#, update);
+gadget_sdk::gadget!(r#"{"id":"clock","name":"Reloj","version":"0.4.0","author":"DeskGadgets",
+  "description":"Hora con segundero, fecha, semana actual, número de semana, cuánto queda del día y del año, y cronómetro",
+  "icon":"\uE823","interval_ms":1000,"width":280,"permissions":[],
+  "settings":[
+    {"key":"hora","label":"Formato de hora","type":"choice","options":["Del sistema","24 horas","12 horas"],"default":"Del sistema"},
+    {"key":"semana","label":"Mostrar la semana","type":"bool","default":true},
+    {"key":"progreso","label":"Mostrar el día y el año","type":"bool","default":true},
+    {"key":"crono","label":"Mostrar el cronómetro","type":"bool","default":true}]}"#, update);
 
 const DAYS: [&str; 7] = ["L", "M", "X", "J", "V", "S", "D"];
 
@@ -35,18 +40,65 @@ fn update() -> Value {
     let year_len = days_from_civil(y + 1, 1, 1) - days_from_civil(y, 1, 1);
     let date = t["date"].as_str().unwrap_or("");
 
-    col(8.0, vec![
+    // apps before 0.7 answer settings.get with an error object: every option falls back to its default
+    let opts = host::settings();
+    let on = |k: &str| opts[k].as_bool().unwrap_or(true);
+    let (time, suffix) = match opts["hora"].as_str() {
+        Some("24 horas") => (format!("{h:02}:{m:02}"), ""),
+        Some("12 horas") => (format!("{}:{m:02}", (h + 11) % 12 + 1), if h < 12 { "a. m." } else { "p. m." }),
+        _ => (t["time"].as_str().unwrap_or("--:--").to_string(), ""),
+    };
+
+    let mut items = vec![
         styled(greeting, 12.0, 500, "faint"),
-        row(12.0, vec![
-            with(styled(t["time"].as_str().unwrap_or("--:--"), 50.0, 250, "fg"), "flex", 1),
+        row(6.0, vec![
+            styled(&time, 50.0, 250, "fg"),
+            with(styled(suffix, 14.0, 500, "dim"), "flex", 1),
             with(ring(s as f64 / 60.0, 54.0, "accent", &format!("{s:02}")), "sub", "seg"),
         ]),
         styled(&capitalize(date), 13.0, 500, "dim"),
-        divider(),
-        row(4.0, week),
-        divider(),
-        progress("Hoy", day_secs as f64 / 86_400.0, &format!("quedan {} h {:02} min", left / 3600, left % 3600 / 60)),
-        progress(&format!("{y}"), doy as f64 / year_len as f64, &format!("día {doy} de {year_len}  ·  semana {}", iso_week(today))),
+    ];
+    if on("semana") {
+        items.extend([divider(), row(4.0, week)]);
+    }
+    if on("progreso") {
+        items.extend([
+            divider(),
+            progress("Hoy", day_secs as f64 / 86_400.0, &format!("quedan {} h {:02} min", left / 3600, left % 3600 / 60)),
+            progress(&format!("{y}"), doy as f64 / year_len as f64, &format!("día {doy} de {year_len}  ·  semana {}", iso_week(today))),
+        ]);
+    }
+    // older apps cannot send clicks to gadgets: no stopwatch there
+    if on("crono") && opts.get("error").is_none() {
+        items.extend([divider(), stopwatch(today * 86_400 + day_secs)]);
+    }
+    col(8.0, items)
+}
+
+/// Saved as `{"since": <start, in local seconds>, "acc": <seconds before the last pause>}`; `since` is null while paused.
+fn stopwatch(now: i64) -> Value {
+    let mut st = host::load();
+    if !st.is_object() || st.get("error").is_some() {
+        st = json!({ "since": null, "acc": 0 });
+    }
+    let elapsed = |st: &Value| st["acc"].as_i64().unwrap_or(0) + st["since"].as_i64().map_or(0, |t| (now - t).max(0));
+    while let Some(a) = host::action() {
+        st = match a.as_str() {
+            "crono" if st["since"].is_null() => json!({ "since": now, "acc": elapsed(&st) }),
+            "crono" => json!({ "since": null, "acc": elapsed(&st) }),
+            "reset" => json!({ "since": null, "acc": 0 }),
+            _ => continue,
+        };
+        host::save(&st);
+    }
+    let e = elapsed(&st);
+    let running = !st["since"].is_null();
+    row(6.0, vec![
+        icon("\u{E916}", 14.0, if running { "accent" } else { "faint" }),
+        with(styled("Cronómetro", 12.0, 500, "dim"), "flex", 1),
+        styled(&format!("{:02}:{:02}:{:02}", e / 3600, e % 3600 / 60, e % 60), 15.0, 600, if running || e > 0 { "fg" } else { "faint" }),
+        button(if running { "\u{E769}" } else { "\u{E768}" }, "", "crono"),
+        button("\u{E72C}", "", "reset"),
     ])
 }
 

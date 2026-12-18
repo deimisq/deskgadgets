@@ -1,6 +1,7 @@
 //! Gadget packages: a single `.wasm` file whose `gadget` custom section holds the JSON manifest.
 use crate::caps::PERMISSIONS;
 use serde::Deserialize;
+use serde_json::Value;
 use std::path::{Path, PathBuf};
 use windows::core::HSTRING;
 use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
@@ -24,6 +25,41 @@ pub struct Manifest {
     /// Segoe Fluent Icons glyph shown in the gadget center.
     #[serde(default)]
     pub icon: String,
+    /// Options shown in the gadget center; the gadget reads their values with `settings.get`.
+    #[serde(default)]
+    pub settings: Vec<Setting>,
+}
+
+#[derive(Deserialize, Clone, Debug)]
+pub struct Setting {
+    pub key: String,
+    pub label: String,
+    /// "bool" (a switch) or "choice" (one of `options`).
+    #[serde(rename = "type")]
+    pub kind: String,
+    #[serde(default)]
+    pub options: Vec<String>,
+    #[serde(default)]
+    pub default: Value,
+}
+
+impl Setting {
+    /// `v` if it is valid for this setting, else the default (or false / the first option).
+    pub fn value(&self, v: Option<&Value>) -> Value {
+        let ok = |v: &Value| if self.kind == "bool" { v.is_boolean() } else { v.as_str().is_some_and(|s| self.options.iter().any(|o| o == s)) };
+        match v.filter(|v| ok(v)).or(Some(&self.default).filter(|v| ok(v))) {
+            Some(v) => v.clone(),
+            None if self.kind == "bool" => Value::Bool(false),
+            None => Value::String(self.options[0].clone()),
+        }
+    }
+}
+
+impl Manifest {
+    /// Every setting's value, from the user's saved ones.
+    pub fn settings_values(&self, saved: &serde_json::Map<String, Value>) -> Value {
+        Value::Object(self.settings.iter().map(|s| (s.key.clone(), s.value(saved.get(&s.key)))).collect())
+    }
 }
 fn default_interval() -> u64 { 2000 }
 fn default_width() -> f32 { 280.0 }
@@ -58,6 +94,15 @@ pub fn manifest(wasm: &[u8]) -> Result<Manifest, String> {
     }
     if let Some(p) = m.permissions.iter().find(|p| !PERMISSIONS.iter().any(|(k, _)| k == p)) {
         return Err(format!("permiso desconocido: '{p}'"));
+    }
+    if m.settings.len() > 16 {
+        return Err("demasiadas opciones (máximo 16)".into());
+    }
+    for st in &m.settings {
+        let options_ok = if st.kind == "choice" { (1..=8).contains(&st.options.len()) } else { st.kind == "bool" };
+        if st.key.is_empty() || st.key.len() > 32 || st.label.is_empty() || !options_ok {
+            return Err(format!("opción inválida: '{}' (type \"bool\", o \"choice\" con 1 a 8 options)", st.key));
+        }
     }
     m.interval_ms = m.interval_ms.clamp(250, 3_600_000);
     m.width = m.width.clamp(120.0, 640.0);
@@ -161,7 +206,13 @@ mod tests {
         payload.extend(section);
         let mut b = b"\0asm\x01\0\0\0".to_vec();
         b.push(0);
-        b.push(payload.len() as u8);
+        let mut n = payload.len();
+        loop { // LEB128 length
+            let byte = (n & 0x7f) as u8;
+            n >>= 7;
+            b.push(if n > 0 { byte | 0x80 } else { byte });
+            if n == 0 { break; }
+        }
         b.extend(payload);
         b
     }
@@ -175,6 +226,17 @@ mod tests {
         assert!(manifest(&wasm_with(br#"{"id":"a","name":"X","version":"1","permissions":["fs"]}"#)).is_err());
         assert!(manifest(b"\0asm\x01\0\0\0").is_err());
         assert!(manifest(b"garbage").is_err());
+        assert!(manifest(&wasm_with(br#"{"id":"a","name":"X","version":"1","settings":[{"key":"k","label":"K","type":"choice","options":[]}]}"#)).is_err());
+    }
+
+    #[test]
+    fn settings_fall_back_to_valid_defaults() {
+        let m = manifest(&wasm_with(br#"{"id":"a","name":"X","version":"1","settings":[
+            {"key":"h24","label":"24 h","type":"bool","default":true},
+            {"key":"view","label":"Vista","type":"choice","options":["Todo","Hora"],"default":"Nada"}]}"#)).unwrap();
+        let saved = serde_json::json!({"h24": "yes", "view": "Hora"});
+        assert_eq!(m.settings_values(saved.as_object().unwrap()), serde_json::json!({"h24": true, "view": "Hora"}));
+        assert_eq!(m.settings_values(&Default::default()), serde_json::json!({"h24": true, "view": "Todo"}));
     }
 
     #[test]

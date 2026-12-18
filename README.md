@@ -2,7 +2,7 @@
 
 Gadgets de escritorio para Windows, ligeros y de código abierto. El anfitrión es una aplicación nativa en Rust que dibuja con Direct2D/DirectWrite sobre ventanas con transparencia por píxel. Los gadgets son plugins de **WebAssembly** aislados en un sandbox: un único archivo `.wasm` que se instala, se actualiza y se quita sin tocar el anfitrión.
 
-Incluye tres gadgets de serie: **Reloj** (hora con segundero, fecha, semana actual, número de semana y cuánto queda del día y del año), **Sistema** (CPU, GPU, RAM, discos, red, tiempo encendido) y **Logitech** (batería y estado de tus dispositivos vía G HUB).
+Incluye tres gadgets de serie: **Reloj** (hora con segundero, fecha, semana actual, número de semana, cuánto queda del día y del año, y cronómetro; con opciones de formato y secciones), **Sistema** (CPU, GPU, RAM, discos, red, tiempo encendido) y **Logitech** (batería y estado de tus dispositivos vía G HUB).
 
 ## Características
 
@@ -105,7 +105,8 @@ Archivos de datos en `%APPDATA%\DeskGadgets\`:
 | Ruta | Contenido |
 |------|-----------|
 | `gadgets\*.wasm` | Gadgets instalados (`<id>.wasm`) |
-| `config.json` | `registry_url`, `lock_all`, `snap`, `gap`, `auto_update`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y`, `locked`, `width`, `height` |
+| `config.json` | `registry_url`, `lock_all`, `snap`, `gap`, `auto_update`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y`, `locked`, `width`, `height`, `settings` (valores de las opciones del gadget) |
+| `data\<id>.json` | Datos que cada gadget guarda con `storage.set` (se borran al desinstalarlo) |
 | `updates\` | Instalador descargado de la última versión (se borra al arrancar) |
 | `log.txt` | Registro del anfitrión (errores de dibujo), útil al desarrollar |
 
@@ -163,7 +164,7 @@ cargo build --release --target wasm32-unknown-unknown
 
 Instálalo con **Instalar desde archivo…** o copiándolo a `%APPDATA%\DeskGadgets\gadgets\` (el id del manifiesto da el nombre del archivo al instalar desde el menú). Para que `build.ps1` lo incluya, colócalo en `gadgets/<nombre>/` como paquete `gadget-<nombre>`.
 
-La macro `gadget!` incrusta el manifiesto en la sección personalizada `gadget` del Wasm y exporta `update`. El SDK ofrece `host::call`, `host::log` y los constructores `ui::{col, row, text, styled, icon, bar, ring, spark, divider, with, level_color}`. Los nodos son JSON plano: también puedes escribirlos a mano.
+La macro `gadget!` incrusta el manifiesto en la sección personalizada `gadget` del Wasm y exporta `update`. El SDK ofrece `host::call`, `host::log`, `host::action` (último clic), `host::settings` (valores de las opciones), `host::load` / `host::save` (datos guardados) y los constructores `ui::{col, row, text, styled, icon, bar, ring, spark, divider, button, with, level_color}`. Los nodos son JSON plano: también puedes escribirlos a mano.
 
 ### Referencia de la ABI
 
@@ -203,6 +204,16 @@ JSON en la sección personalizada `gadget` del archivo `.wasm`.
 | `width` | número | `280` | Ancho en DIPs; se limita a 120–640. |
 | `permissions` | lista | `[]` | Permisos solicitados; uno desconocido invalida el paquete. |
 | `icon` | texto | `""` | Opcional. Glifo de Segoe Fluent Icons (p. ej. `"\uE772"`) que se muestra en el Centro de gadgets y en la galería. |
+| `settings` | lista | `[]` | Opciones que el usuario cambia en el Centro de gadgets (*Instalados*), hasta 16. Cada una: `key`, `label`, `type` (`"bool"`, un interruptor, o `"choice"`, con `options`: de 1 a 8 textos) y `default`. Desde la app 0.7. |
+
+Ejemplo de `settings`:
+
+```json
+"settings": [
+  {"key": "hora", "label": "Formato de hora", "type": "choice", "options": ["Del sistema", "24 horas"], "default": "Del sistema"},
+  {"key": "crono", "label": "Mostrar el cronómetro", "type": "bool", "default": true}
+]
+```
 
 ### Métodos del anfitrión (`host.call`)
 
@@ -231,6 +242,12 @@ Los errores devuelven `{"error": "..."}`.
 **`logitech.get`** (permiso `logitech`). Argumento `{"path": "/..."}` (debe empezar por `/`, menos de 200 caracteres). Hace un GET de solo lectura al agente local de G HUB y devuelve su `payload`; `null` si la ruta no existe para ese dispositivo; `{"error":"G HUB no disponible"}` si no se puede conectar. Rutas usadas por el gadget incluido: `/devices/list` y `/battery/<id>/state`.
 
 **`log`** (sin permiso). Acepta un texto; actualmente el anfitrión lo descarta.
+
+Métodos propios de cada gadget (sin permiso, desde la app 0.7; las versiones anteriores devuelven `{"error": ...}`, así que usa valores por defecto):
+
+- **`ui.action`**: el siguiente clic pendiente sobre un nodo del gadget con `action` (su texto), o `null`. Tras un clic la app llama a `update` enseguida; lee los clics en un bucle hasta `null`.
+- **`settings.get`**: objeto con el valor de cada opción de `settings` (`key` → valor). Un valor guardado inválido se sustituye por el `default`. Tras cambiar una opción, la app llama a `update` enseguida.
+- **`storage.get`** / **`storage.set`** (`{"value": ...}`): un valor JSON del gadget que se conserva entre reinicios, hasta 64 KB.
 
 ### Permisos
 
@@ -262,7 +279,7 @@ Todo nodo es un objeto con `"t"` (tipo). El gadget se dibuja con 16 de margen in
 
 Propiedades comunes: `w` (ancho fijo), `flex` (peso dentro de `row`), `margin_top` (dentro de `col`), `action` (texto que hace clicable cualquier nodo).
 
-**Importante:** por ahora los clics solo se gestionan en la ventana propia del Centro de gadgets (`box`, `scroll`, `button`, `toggle` y `action` se usan ahí). Las ventanas de los gadgets **no reciben clics todavía**, así que los gadgets no deben depender de `action`.
+Desde la app 0.7, los nodos con `action` de un gadget son clicables (cursor de mano y resaltado); el resto del gadget sigue sirviendo para arrastrarlo. El gadget recibe cada clic con `ui.action` (`host::action()` en el SDK); `ui::button(icono, texto, acción)` crea un botón.
 
 Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `warn`, `bad`, `track`, o `#RRGGBB` / `#RRGGBBAA`.
 
@@ -308,7 +325,6 @@ El hash es el de `Get-FileHash registry/gadgets/hola-0.1.0.wasm -Algorithm SHA25
 - **Win+D** oculta los gadgets en modo escritorio (sin «Siempre encima»).
 - Logitech: solo ve dispositivos visibles para **G HUB**, no para Logi Options+.
 - La API websocket de G HUB no está documentada y puede cambiar sin aviso.
-- Los gadgets aún no admiten interacción con clics (clic derecho abre el menú y arrastrar mueve la ventana); `action` solo funciona en el Centro de gadgets.
 
 ## Licencia
 
@@ -324,7 +340,7 @@ MIT.
 - **Install**: run `DeskGadgets-Setup-<version>.exe` from the latest release; it asks whether to install for the current user (`%LOCALAPPDATA%\Programs`, no admin) or for all users (`Program Files`, admin).
 - **Build**: `rustup target add wasm32-unknown-unknown`, then `./build.ps1`. Output goes to `dist/` (the installer needs Inno Setup 6).
 - **Use**: tray icon (left click opens the "Centro de gadgets" management window, also opened automatically on first run; right click opens the menu); right-click a gadget for "Siempre encima" (always on top vs. desktop mode) and "Mostrar en" (monitor); drag to move. Config lives in `%APPDATA%\DeskGadgets\config.json`.
-- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property, which for now only work inside the app's own Centro de gadgets window). In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
+- **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property; since app 0.7 a click on a gadget node with `action` reaches the gadget through `ui.action`). Since 0.7 a manifest may declare `settings` (bool or choice options shown in the gadget center, read with `settings.get`) and a gadget can keep one JSON value with `storage.get`/`storage.set`. In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
 - **Gallery**: bump the gadget's manifest version, run `build.ps1` (it stores `registry/gadgets/<id>-<version>.wasm`) and push `registry/`; no app release is needed. Entries are `{id, name, version, author, url, sha256}` (optional `description` and `icon`) in `registry/index.json`.
 - **Security**: Wasm sandbox, 200M fuel per update, 64 MiB memory cap, install-time permission prompt, HTTPS-only downloads with SHA-256 check.
 - **Known limitations**: Win+D hides gadgets in desktop mode; only devices visible to G HUB (not Logi Options+); the G HUB websocket API is undocumented and may change; gadgets have no click interaction yet (`action` is only handled in the Centro de gadgets).

@@ -88,6 +88,13 @@ pub fn act(action: &str) {
                 command(CMD_GALLERY_LOAD, None);
             }
         }
+        // "set:<gadget id>:<key>=<JSON value>": one of a gadget's own options
+        (Some("set"), Some(id), Some(kv)) => {
+            let Some((key, v)) = kv.split_once('=') else { return };
+            let Ok(v) = serde_json::from_str(v) else { return };
+            app(|a| { set_setting(a, id, key, v); refresh(a) });
+            return;
+        }
         (Some("close"), _, _) => {
             app(close);
             return;
@@ -229,6 +236,23 @@ fn installed(a: &App) -> Value {
             controls.push(spacer());
         }
         items.push(row(8.0, controls));
+        if win.is_some() && !m.settings.is_empty() {
+            let values = m.settings_values(&g.settings);
+            items.push(json!({"t":"divider"}));
+            for st in &m.settings {
+                let v = &values[&st.key];
+                let set = |v: Value| format!("set:{}:{}={v}", m.id, st.key);
+                let control = if st.kind == "bool" {
+                    toggle(v == true, &set(Value::Bool(!(v == true))))
+                } else {
+                    row(4.0, st.options.iter().map(|o| json!({"t":"button","label":o,"style":"ghost",
+                        "selected": v == o.as_str(), "action": set(Value::String(o.clone()))})).collect())
+                };
+                let mut label = text(&st.label, 12.0, 400, "dim");
+                label["flex"] = json!(1);
+                items.push(row(8.0, vec![label, control]));
+            }
+        }
         card(items)
     }).collect();
     col(10.0, cards)

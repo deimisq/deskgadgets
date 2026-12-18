@@ -55,6 +55,27 @@ pub mod host {
     pub fn log(msg: &str) {
         call("log", &Value::String(msg.into()));
     }
+
+    /// The next click on an element of this gadget that has an `action` (see `ui::button`), if any.
+    /// After a click the app calls `update` right away, so read it there.
+    pub fn action() -> Option<String> {
+        call("ui.action", &Value::Null).as_str().map(str::to_string)
+    }
+
+    /// The values of the options declared in the manifest's `settings`, keyed by `key`.
+    /// Apps older than 0.7 return an error object: read each value with a default.
+    pub fn settings() -> Value {
+        call("settings.get", &Value::Null)
+    }
+
+    /// The value last given to `save` (null if none). Kept on disk between runs, up to 64 KB.
+    pub fn load() -> Value {
+        call("storage.get", &Value::Null)
+    }
+
+    pub fn save(v: &Value) {
+        call("storage.set", &serde_json::json!({ "value": v }));
+    }
 }
 
 /// Builders for the UI tree. Every node is plain JSON, so you can also write it by hand.
@@ -82,6 +103,14 @@ pub mod ui {
     /// Line chart of values in 0..=1 (oldest first).
     pub fn spark(values: &[f64], color: &str) -> Value { json!({"t":"spark","values":values,"color":color}) }
     pub fn divider() -> Value { json!({"t":"divider"}) }
+    /// Clickable button; a click reaches the gadget as `host::action() == Some(action)`.
+    /// `icon` is a Segoe Fluent Icons glyph, `label` may be empty.
+    pub fn button(icon: &str, label: &str, action: &str) -> Value {
+        let mut b = json!({"t":"button","style":"ghost","action":action});
+        if !icon.is_empty() { b["icon"] = icon.into(); }
+        if !label.is_empty() { b["label"] = label.into(); }
+        b
+    }
     /// Sets a property on a node: `with(text("x"), "align", "right")`.
     pub fn with(mut node: Value, key: &str, v: impl Into<Value>) -> Value {
         node[key] = v.into();

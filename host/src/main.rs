@@ -120,16 +120,21 @@ struct GadgetCfg {
     width: Option<f32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     height: Option<f32>,
+    /// Values of the gadget's own options (its manifest `settings`).
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    settings: serde_json::Map<String, Value>,
 }
 fn yes() -> bool { true }
 impl Default for GadgetCfg {
-    fn default() -> Self { GadgetCfg { enabled: true, topmost: true, monitor: None, x: None, y: None, locked: false, width: None, height: None } }
+    fn default() -> Self { GadgetCfg { enabled: true, topmost: true, monitor: None, x: None, y: None, locked: false, width: None, height: None, settings: Default::default() } }
 }
 
 fn data_dir() -> PathBuf {
     PathBuf::from(std::env::var_os("APPDATA").unwrap_or_default()).join("DeskGadgets")
 }
 fn gadgets_dir() -> PathBuf { data_dir().join("gadgets") }
+/// `storage.set` values, one `<id>.json` per gadget.
+fn storage_dir() -> PathBuf { data_dir().join("data") }
 
 /// Appends to %APPDATA%\DeskGadgets\log.txt (useful when developing gadgets).
 fn log(msg: &str) {
@@ -280,7 +285,7 @@ fn main() {
         let (tx, rx) = channel();
         let outbox: engine::Outbox = Arc::new(Mutex::new(Vec::new()));
         let ob = outbox.clone();
-        std::thread::spawn(move || engine::run(rx, ob, || post_main(WM_ENGINE)));
+        std::thread::spawn(move || engine::run(rx, ob, storage_dir(), || post_main(WM_ENGINE)));
 
         let r = render::Renderer::new().expect("Direct2D");
         let a = App {
@@ -341,6 +346,20 @@ fn tray(a: &App, op: NOTIFY_ICON_MESSAGE) {
     let _ = unsafe { Shell_NotifyIconW(op, &nid) };
 }
 
+fn settings_of(a: &App, m: &package::Manifest) -> Value {
+    m.settings_values(&a.cfg.gadgets.get(&m.id).map(|g| g.settings.clone()).unwrap_or_default())
+}
+
+/// Saves one of a gadget's options (from the gadget center) and hands the new values to the gadget.
+fn set_setting(a: &mut App, id: &str, key: &str, v: Value) {
+    let Some(m) = a.installed.iter().find(|i| i.manifest.id == id).map(|i| i.manifest.clone()) else { return };
+    let Some(st) = m.settings.iter().find(|s| s.key == key) else { return };
+    let v = st.value(Some(&v)); // only valid values are kept
+    a.cfg.g(id).settings.insert(key.into(), v);
+    a.cfg.save();
+    let _ = a.tx.send(engine::Cmd::Settings(id.into(), settings_of(a, &m)));
+}
+
 /// Syncs gadget windows with installed + enabled packages and (re)loads them in the engine.
 fn reload(a: &mut App) {
     a.installed = package::list(&gadgets_dir());
@@ -367,7 +386,8 @@ fn reload(a: &mut App) {
         }) else { continue };
         a.wins.push(Win { hwnd, id: m.id.clone(), width: m.width, ui: Value::Null, placed: false, surf: Default::default() });
     }
-    let _ = a.tx.send(engine::Cmd::Load(enabled.iter().map(|i| i.path.clone()).collect()));
+    let load = enabled.iter().map(|i| (i.path.clone(), settings_of(a, &i.manifest))).collect();
+    let _ = a.tx.send(engine::Cmd::Load(load));
     apply_flags(a);
 }
 
@@ -814,6 +834,7 @@ fn command(cmd: u32, target: Option<HWND>) {
             let Some((name, path, id)) = app(|a| a.installed.get((c - CMD_UNINSTALL) as usize).map(|i| (i.manifest.name.clone(), i.path.clone(), i.manifest.id.clone()))).flatten() else { return };
             if ask(&format!("¿Desinstalar el gadget «{name}»?"), "Desinstalar") {
                 let _ = std::fs::remove_file(path);
+                let _ = std::fs::remove_file(storage_dir().join(format!("{id}.json")));
                 app(|a| { a.cfg.gadgets.remove(&id); a.cfg.save(); reload(a) });
             }
         }
@@ -1160,6 +1181,21 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
     }
 }
 
+/// Action under a point in a gadget window (client pixels). None while the app state is busy
+/// (WM_NCHITTEST can arrive re-entrantly): the point then just drags.
+fn gadget_hit(h: HWND, x: i32, y: i32) -> Option<String> {
+    app(|a| a.wins.iter().find(|w| w.hwnd == h).and_then(|w| w.surf.hit(x, y))).flatten()
+}
+
+fn gadget_hover(h: HWND, hover: Option<String>) {
+    app(|a| if let Some(i) = a.wins.iter().position(|w| w.hwnd == h) {
+        if a.wins[i].surf.hover != hover {
+            a.wins[i].surf.hover = hover;
+            render_win(a, i);
+        }
+    });
+}
+
 unsafe extern "system" fn gadget_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     unsafe {
         match m {
@@ -1178,8 +1214,38 @@ unsafe extern "system" fn gadget_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
                     (true, _, _) => HTLEFT,
                     (_, true, _) => HTRIGHT,
                     (_, _, true) => HTBOTTOM,
+                    // clickable elements of the gadget are client area; the rest drags it
+                    _ if gadget_hit(h, x - r.left, y - r.top).is_some() => HTCLIENT,
                     _ => HTCAPTION,
                 } as isize)
+            }
+            WM_SETCURSOR if (lp.0 & 0xFFFF) as u32 == HTCLIENT => {
+                let mut p = POINT::default();
+                let _ = GetCursorPos(&mut p);
+                let r = rect(h);
+                let cur = if gadget_hit(h, p.x - r.left, p.y - r.top).is_some() { IDC_HAND } else { IDC_ARROW };
+                SetCursor(LoadCursorW(None, cur).ok());
+                LRESULT(1)
+            }
+            WM_MOUSEMOVE => {
+                let (x, y) = lo_hi(lp);
+                let mut t = TRACKMOUSEEVENT { cbSize: size_of::<TRACKMOUSEEVENT>() as u32, dwFlags: TME_LEAVE, hwndTrack: h, dwHoverTime: 0 };
+                let _ = TrackMouseEvent(&mut t);
+                gadget_hover(h, gadget_hit(h, x, y));
+                LRESULT(0)
+            }
+            WM_MOUSELEAVE | WM_NCMOUSEMOVE => {
+                gadget_hover(h, None);
+                DefWindowProcW(h, m, wp, lp)
+            }
+            WM_LBUTTONUP => {
+                let (x, y) = lo_hi(lp);
+                if let Some(action) = gadget_hit(h, x, y) {
+                    app(|a| if let Some(w) = a.wins.iter().find(|w| w.hwnd == h) {
+                        let _ = a.tx.send(engine::Cmd::Action(w.id.clone(), action));
+                    });
+                }
+                LRESULT(0)
             }
             WM_NCCALCSIZE => LRESULT(0), // no frame: the whole window is drawn by us
             WM_NCLBUTTONDBLCLK => LRESULT(0),
