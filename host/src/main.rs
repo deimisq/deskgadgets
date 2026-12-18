@@ -631,7 +631,14 @@ fn place(a: &mut App, i: usize) {
     let mons = monitors();
     let id = a.wins[i].id.clone();
     let gc = a.cfg.g(&id).clone();
-    let Some(m) = mons.iter().find(|m| gc.monitor.as_ref().is_some_and(|s| m.is(s))).or(mons.iter().find(|m| m.primary)).or(mons.first()) else { return };
+    let saved = |s: &Option<String>| mons.iter().find(|m| s.as_ref().is_some_and(|s| m.is(s)));
+    // a new gadget, or one saved on a monitor that is gone, goes where most of the others are
+    let usual = || {
+        let mut on: Vec<&Mon> = a.cfg.gadgets.iter().filter(|(k, _)| **k != id).filter_map(|(_, g)| saved(&g.monitor)).collect();
+        on.sort_by_key(|m| std::cmp::Reverse(m.primary)); // ties: the primary
+        on.iter().rev().max_by_key(|m| on.iter().filter(|o| o.id == m.id).count()).copied() // rev: max_by_key keeps the last
+    };
+    let Some(m) = saved(&gc.monitor).or_else(usual).or(mons.iter().find(|m| m.primary)).or(mons.first()) else { return };
     let r = rect(a.wins[i].hwnd);
     let (w, h) = (r.right - r.left, r.bottom - r.top);
     let gap = (a.cfg.gap as f32 * scale_of(a.wins[i].hwnd)).round() as i32;
