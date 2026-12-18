@@ -138,28 +138,28 @@ checksum = "d9c4f5dac5e15c24eb999c26181a6ca40b39fe946cbe4c263c7209467bc83af2"
 
 [[package]]
 name = "gadget-clock"
-version = "0.6.3"
+version = "0.1.0"
 dependencies = [
  "gadget-sdk",
 ]
 
 [[package]]
 name = "gadget-logitech"
-version = "0.6.3"
+version = "0.1.0"
 dependencies = [
  "gadget-sdk",
 ]
 
 [[package]]
 name = "gadget-sdk"
-version = "0.6.3"
+version = "0.1.0"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "gadget-system"
-version = "0.6.3"
+version = "0.1.0"
 dependencies = [
  "gadget-sdk",
 ]

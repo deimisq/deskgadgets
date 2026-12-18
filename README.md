@@ -57,7 +57,7 @@ rustup target add wasm32-unknown-unknown
 - `dist/<gadget>.wasm` (uno por gadget)
 - `registry/index.json` actualizado (ver [Publicar](#publicar-en-la-galería))
 
-Parámetros opcionales: `./build.ps1 -Owner tu-usuario-github -Tag v0.6.3`.
+Parámetro opcional: `./build.ps1 -Owner tu-usuario-github`.
 
 ## Uso
 
@@ -268,8 +268,12 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
 
 ## Publicar en la galería
 
-1. Compila (`./build.ps1 -Owner tu-usuario -Tag v0.6.3`) y adjunta cada `.wasm` de `dist/` a una release de GitHub con ese tag.
-2. `registry/index.json` es una lista de entradas (el script lo genera):
+Los gadgets se publican desde el propio repositorio, sin sacar una versión de la app:
+
+1. Sube la `version` del manifiesto del gadget y compila (`./build.ps1 -Owner tu-usuario`). El script guarda el paquete como `registry/gadgets/<id>-<version>.wasm` y regenera `registry/index.json`. Nunca sobrescribe un archivo ya publicado: si cambiaste el código sin subir la versión, te avisa.
+2. Haz commit y push de `registry/`. La app verá la versión nueva en la Galería en unos minutos (GitHub guarda en caché el índice hasta 5 minutos).
+
+`registry/index.json` es una lista de entradas:
 
 ```json
 [
@@ -280,7 +284,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
     "author": "yo",
     "description": "Hora actual",
     "icon": "\uE823",
-    "url": "https://github.com/tu-usuario/deskgadgets/releases/download/v0.6.3/hola.wasm",
+    "url": "https://raw.githubusercontent.com/tu-usuario/deskgadgets/main/registry/gadgets/hola-0.1.0.wasm",
     "sha256": "<hash SHA-256 del .wasm en minúsculas>"
   }
 ]
@@ -288,7 +292,7 @@ Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `w
 
 Los campos `description` e `icon` son opcionales: se muestran en la pestaña Galería del Centro de gadgets (`icon` es un glifo de Segoe Fluent Icons).
 
-3. Calcula el hash con `Get-FileHash dist/hola.wasm -Algorithm SHA256` y confirma el índice en el repositorio. El anfitrión comprueba que el hash coincide y que el `id` del paquete es el de la entrada; si la versión de la galería difiere de la instalada, ofrece **actualizar**.
+El hash es el de `Get-FileHash registry/gadgets/hola-0.1.0.wasm -Algorithm SHA256`, en minúsculas. El anfitrión comprueba que el hash coincide y que el `id` del paquete es el de la entrada; si la versión de la galería difiere de la instalada, ofrece **actualizar**.
 
 ## Seguridad
 
@@ -321,7 +325,7 @@ MIT.
 - **Build**: `rustup target add wasm32-unknown-unknown`, then `./build.ps1`. Output goes to `dist/` (the installer needs Inno Setup 6).
 - **Use**: tray icon (left click opens the "Centro de gadgets" management window, also opened automatically on first run; right click opens the menu); right-click a gadget for "Siempre encima" (always on top vs. desktop mode) and "Mostrar en" (monitor); drag to move. Config lives in `%APPDATA%\DeskGadgets\config.json`.
 - **Write a gadget**: export `update()` and import `host.call`, `host.take`, `host.ui`; return a JSON UI tree (`col`, `row`, `text`, `icon`, `bar`, `ring`, `spark`, `divider`, plus `box`, `scroll`, `button`, `toggle` and the generic `action` property, which for now only work inside the app's own Centro de gadgets window). In Rust, use `gadget_sdk::gadget!`; build with `--target wasm32-unknown-unknown --release` (crate type `cdylib`). Capabilities: `time.now`, `system.stats` (permission `system`), `logitech.get` (permission `logitech`), `log`.
-- **Gallery**: attach the `.wasm` to a GitHub release and add `{id, name, version, author, url, sha256}` (optional `description` and `icon`) to `registry/index.json`.
+- **Gallery**: bump the gadget's manifest version, run `build.ps1` (it stores `registry/gadgets/<id>-<version>.wasm`) and push `registry/`; no app release is needed. Entries are `{id, name, version, author, url, sha256}` (optional `description` and `icon`) in `registry/index.json`.
 - **Security**: Wasm sandbox, 200M fuel per update, 64 MiB memory cap, install-time permission prompt, HTTPS-only downloads with SHA-256 check.
 - **Known limitations**: Win+D hides gadgets in desktop mode; only devices visible to G HUB (not Logi Options+); the G HUB websocket API is undocumented and may change; gadgets have no click interaction yet (`action` is only handled in the Centro de gadgets).
 - **License**: MIT.

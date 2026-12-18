@@ -4,20 +4,20 @@
         "name":  "Reloj",
         "version":  "0.3.0",
         "author":  "DeskGadgets",
-        "description":  "Hora con segundero, fecha, semana actual, nÃºmero de semana y cuÃ¡nto queda del dÃ­a y del aÃ±o",
-        "icon":  "î £",
-        "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.6.2/clock.wasm",
-        "sha256":  "fcb31f3e200aa2f603eaf18a79012d9c024fd9bc455ecd6dc8aa0ee5ca38e3a3"
+        "description":  "Hora con segundero, fecha, semana actual, n\u00famero de semana y cu\u00e1nto queda del d\u00eda y del a\u00f1o",
+        "icon":  "\ue823",
+        "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/clock-0.3.0.wasm",
+        "sha256":  "bf6ab0710be1a6fb990465b120194fb638859c13b1df49fc1a138f6bd57de590"
     },
     {
         "id":  "logitech",
         "name":  "Logitech",
         "version":  "0.3.0",
         "author":  "DeskGadgets",
-        "description":  "BaterÃ­a, autonomÃ­a, carga y conexiÃ³n de tus dispositivos Logitech (vÃ­a G HUB)",
-        "icon":  "",
-        "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.6.2/logitech.wasm",
-        "sha256":  "20dbbd7fab690d8a9215910b5fabc1ebd218e56f2f5ecc1d371361966d7a0491"
+        "description":  "Bater\u00eda, autonom\u00eda, carga y conexi\u00f3n de tus dispositivos Logitech (v\u00eda G HUB)",
+        "icon":  "\ue772",
+        "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/logitech-0.3.0.wasm",
+        "sha256":  "2a66e402eca88b357b243b8c5787e4e6e481bf3e58fac3fd028ea0b0182f9458"
     },
     {
         "id":  "system",
@@ -25,8 +25,8 @@
         "version":  "0.3.0",
         "author":  "DeskGadgets",
         "description":  "CPU, GPU, memoria, discos, red y tiempo encendido",
-        "icon":  "",
-        "url":  "https://github.com/deimisq/deskgadgets/releases/download/v0.6.2/system.wasm",
-        "sha256":  "62b8f238f4485e5d2fead4d1fd18409b260647b91dd748a66e6cb6d4535bc0c7"
+        "icon":  "\ue950",
+        "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/system-0.3.0.wasm",
+        "sha256":  "58b1c1035d0f74bf1177b34886f63916b43e3f974482dc979032664360615393"
     }
 ]

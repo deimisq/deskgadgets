@@ -1,6 +1,6 @@
-# Builds the gadgets (wasm), bundles them into the app and writes dist/ + registry/index.json.
-# Usage: ./build.ps1 [-Owner tu-usuario-github] [-Tag v0.1.0]
-param([string]$Owner = "deimisq", [string]$Tag = "v0.6.3")
+# Builds the gadgets (wasm), bundles them into the app and writes dist/ + registry/ (gallery).
+# Usage: ./build.ps1 [-Owner tu-usuario-github]
+param([string]$Owner = "deimisq")
 $ErrorActionPreference = "Continue"  # cargo writes progress to stderr; failures are checked via $LASTEXITCODE
 Set-Location $PSScriptRoot
 
@@ -19,18 +19,28 @@ cargo build --release -p deskgadgets
 if ($LASTEXITCODE) { exit 1 }
 Copy-Item "$target/release/deskgadgets.exe" dist/DeskGadgets.exe
 
-# gallery index: each entry points at the .wasm attached to the GitHub release
+# gallery: each version is kept as registry/gadgets/<id>-<version>.wasm and served from the repo, so a gadget
+# is published by pushing, without an app release. Files are never overwritten: a cached (older) index.json
+# still finds the file and hash it names.
+New-Item -ItemType Directory -Force registry/gadgets | Out-Null
 $index = foreach ($g in $gadgets) {
-    $src = Get-Content "gadgets/$g/src/lib.rs" -Raw
+    $src = [IO.File]::ReadAllText("$PSScriptRoot/gadgets/$g/src/lib.rs", [Text.Encoding]::UTF8)
     $m = [regex]::Match($src, 'gadget!\(r#"(.*?)"#', 'Singleline').Groups[1].Value | ConvertFrom-Json
+    $file = "registry/gadgets/$($m.id)-$($m.version).wasm"
+    if (!(Test-Path $file)) {
+        Copy-Item "dist/$g.wasm" $file
+    } elseif ((Get-FileHash $file).Hash -ne (Get-FileHash "dist/$g.wasm").Hash) {
+        Write-Warning "$($m.id) ha cambiado pero sigue en la version $($m.version): sube su version para publicarlo"
+    }
     [ordered]@{
         id = $m.id; name = $m.name; version = $m.version; author = $m.author; description = $m.description; icon = $m.icon
-        url = "https://github.com/$Owner/deskgadgets/releases/download/$Tag/$g.wasm"
-        sha256 = (Get-FileHash "dist/$g.wasm" -Algorithm SHA256).Hash.ToLower()
+        url = "https://raw.githubusercontent.com/$Owner/deskgadgets/main/$file"
+        sha256 = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
     }
 }
-# without BOM: JSON parsers reject it
-[IO.File]::WriteAllText("$PSScriptRoot/registry/index.json", (ConvertTo-Json @($index) -Depth 3), [Text.UTF8Encoding]::new($false))
+# Windows PowerShell mangles private-use glyphs (icons) when writing: emit every non-ASCII char as \uXXXX
+$json = [regex]::Replace((ConvertTo-Json @($index) -Depth 3), '[^\x00-\x7F]', { '\u{0:x4}' -f [int][char]$args[0].Value })
+[IO.File]::WriteAllText("$PSScriptRoot/registry/index.json", $json, [Text.UTF8Encoding]::new($false))
 # installer (Inno Setup 6), if installed
 $uninst = "Software\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1"
 $iscc = @("HKCU:\$uninst", "HKLM:\$uninst", "HKLM:\Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\Inno Setup 6_is1") |
