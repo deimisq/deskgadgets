@@ -22,10 +22,10 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::{CoInitializeEx, COINIT_APARTMENTTHREADED};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::*;
-use windows::Win32::System::Threading::CreateMutexW;
+use windows::Win32::System::Threading::{CreateMutexW, GetCurrentProcessId};
 use windows::Win32::UI::Controls::Dialogs::*;
 use windows::Win32::UI::HiDpi::*;
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE, VK_MENU};
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetKeyState, RegisterHotKey, TrackMouseEvent, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT, TME_LEAVE, TRACKMOUSEEVENT, VK_ESCAPE, VK_MENU};
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
@@ -67,8 +67,11 @@ const CMD_LOCK: u32 = 25;
 const CMD_UPDATE_CHECK: u32 = 26;
 const CMD_UPDATE_INSTALL: u32 = 27;
 const CMD_UPDATE_AUTO: u32 = 28;
+const CMD_FULLSCREEN: u32 = 29;
 const TIMER_UPDATE: usize = 1;
 const TIMER_FIRST_CHECK: usize = 2;
+const TIMER_FULLSCREEN: usize = 3;
+const HOTKEY_HIDE: i32 = 1; // Ctrl+Alt+G
 const UPDATE_EVERY_MS: u32 = 6 * 3600 * 1000;
 const NIN_BALLOONUSERCLICK: u32 = WM_USER + 5;
 const CMD_GAP: u32 = 5000; // + gap in DIPs
@@ -102,6 +105,9 @@ struct Config {
     /// Look for new app and gadget versions every few hours.
     #[serde(default = "yes")]
     auto_update: bool,
+    /// Hide the gadgets of a monitor while a game or video is full screen on it.
+    #[serde(default = "yes")]
+    hide_fullscreen: bool,
 }
 fn default_gap() -> i32 { 12 }
 
@@ -150,7 +156,7 @@ impl Config {
     fn load() -> Self {
         std::fs::read(data_dir().join("config.json")).ok()
             .and_then(|b| serde_json::from_slice(&b).ok())
-            .unwrap_or(Config { registry_url: None, seeded: false, gadgets: BTreeMap::new(), lock_all: false, snap: true, gap: default_gap(), auto_update: true })
+            .unwrap_or(Config { registry_url: None, seeded: false, gadgets: BTreeMap::new(), lock_all: false, snap: true, gap: default_gap(), auto_update: true, hide_fullscreen: true })
     }
     fn save(&self) {
         let _ = std::fs::create_dir_all(data_dir());
@@ -170,6 +176,8 @@ struct Win {
     width: f32,
     ui: Value,
     placed: bool,
+    /// Hidden because something is full screen on its monitor.
+    covered: bool,
     surf: render::Surface,
 }
 
@@ -314,6 +322,10 @@ fn main() {
         // first check a minute after start (not to slow down login), then every 6 h
         SetTimer(Some(main), TIMER_FIRST_CHECK, 60_000, None);
         SetTimer(Some(main), TIMER_UPDATE, UPDATE_EVERY_MS, None);
+        SetTimer(Some(main), TIMER_FULLSCREEN, 1000, None);
+        if RegisterHotKey(Some(main), HOTKEY_HIDE, MOD_CONTROL | MOD_ALT | MOD_NOREPEAT, 'G' as u32).is_err() {
+            log("Ctrl+Alt+G ya lo usa otra app: el atajo para ocultar gadgets no está disponible");
+        }
         APP.with(|s| *s.borrow_mut() = Some(a));
         app(reload);
         if first_run {
@@ -385,7 +397,7 @@ fn reload(a: &mut App) {
         let Ok(hwnd) = (unsafe {
             CreateWindowExW(ex, w!("DeskGadget"), &HSTRING::from(&m.name), WS_POPUP | WS_THICKFRAME, 0, 0, 1, 1, None, None, None, None)
         }) else { continue };
-        a.wins.push(Win { hwnd, id: m.id.clone(), width: m.width, ui: Value::Null, placed: false, surf: Default::default() });
+        a.wins.push(Win { hwnd, id: m.id.clone(), width: m.width, ui: Value::Null, placed: false, covered: false, surf: Default::default() });
     }
     let load = enabled.iter().map(|i| (i.path.clone(), settings_of(a, &i.manifest))).collect();
     let _ = a.tx.send(engine::Cmd::Load(load));
@@ -674,6 +686,49 @@ fn set_topmost(hwnd: HWND, on: bool) {
     }
 }
 
+/// The monitor where the foreground window covers the whole screen (a game, a full-screen video),
+/// not counting the desktop, the taskbar or our own windows.
+fn fullscreen_monitor() -> Option<HMONITOR> {
+    unsafe {
+        let fg = GetForegroundWindow();
+        if fg.is_invalid() {
+            return None;
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(fg, Some(&mut pid));
+        let mut class = [0u16; 32];
+        let n = GetClassNameW(fg, &mut class) as usize;
+        let class = String::from_utf16_lossy(&class[..n]);
+        if pid == GetCurrentProcessId() || matches!(class.as_str(), "Progman" | "WorkerW" | "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
+            return None;
+        }
+        let mon = MonitorFromWindow(fg, MONITOR_DEFAULTTONULL);
+        let m = mon_info(mon)?.rc;
+        let r = rect(fg);
+        (r.left <= m.left && r.top <= m.top && r.right >= m.right && r.bottom >= m.bottom).then_some(mon)
+    }
+}
+
+/// Hides the gadgets of the monitor with a full-screen app, and shows them again once it is gone.
+fn check_fullscreen(a: &mut App) {
+    let mon = if a.cfg.hide_fullscreen { fullscreen_monitor() } else { None };
+    for i in 0..a.wins.len() {
+        let w = &a.wins[i];
+        let covered = w.placed && mon.is_some_and(|m| unsafe { MonitorFromWindow(w.hwnd, MONITOR_DEFAULTTONEAREST) } == m);
+        if covered == w.covered {
+            continue;
+        }
+        a.wins[i].covered = covered;
+        if a.hidden {
+            continue; // the user hid them all: stays hidden either way
+        }
+        if !covered {
+            render_win(a, i);
+        }
+        unsafe { let _ = ShowWindow(a.wins[i].hwnd, if covered { SW_HIDE } else { SW_SHOWNOACTIVATE }); }
+    }
+}
+
 fn set_hidden(a: &mut App, hidden: bool) {
     a.hidden = hidden;
     let _ = a.tx.send(engine::Cmd::Pause(hidden));
@@ -682,6 +737,9 @@ fn set_hidden(a: &mut App, hidden: bool) {
             continue;
         }
         if !hidden {
+            if a.wins[i].covered {
+                continue; // shown again when the full-screen app goes away
+            }
             render_win(a, i);
         }
         unsafe { let _ = ShowWindow(a.wins[i].hwnd, if hidden { SW_HIDE } else { SW_SHOWNOACTIVATE }); }
@@ -780,7 +838,7 @@ fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
             Update::Checking | Update::Downloading(_) => add(m, 0, "Buscando actualizaciones…", false, false),
             _ => add(m, CMD_UPDATE_CHECK, "Buscar actualizaciones", false, true),
         }
-        add(m, CMD_SHOW_ALL, if a.hidden { "Mostrar gadgets" } else { "Ocultar gadgets" }, false, true);
+        add(m, CMD_SHOW_ALL, if a.hidden { "Mostrar gadgets\tCtrl+Alt+G" } else { "Ocultar gadgets\tCtrl+Alt+G" }, false, true);
         add(m, CMD_AUTOSTART, "Iniciar con Windows", autostart(), true);
         sep(m);
         add(m, CMD_EXIT, "Salir", false, true);
@@ -855,6 +913,7 @@ fn command(cmd: u32, target: Option<HWND>) {
         CMD_UPDATE_CHECK => check_updates(),
         CMD_UPDATE_INSTALL => install_update(),
         CMD_UPDATE_AUTO => { app(|a| { a.cfg.auto_update = !a.cfg.auto_update; a.cfg.save() }); }
+        CMD_FULLSCREEN => { app(|a| { a.cfg.hide_fullscreen = !a.cfg.hide_fullscreen; a.cfg.save(); check_fullscreen(a) }); }
         CMD_GALLERY_LOAD => {
             let url = app(|a| { a.gallery = Gallery::Loading; a.cfg.registry() });
             if let Some(url) = url {
@@ -1162,6 +1221,8 @@ unsafe extern "system" fn main_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -> 
             LRESULT(0)
         }
         WM_TOAST_CLICK => { on_notice_click(); LRESULT(0) }
+        WM_TIMER if wp.0 == TIMER_FULLSCREEN => { app(check_fullscreen); LRESULT(0) }
+        WM_HOTKEY if wp.0 == HOTKEY_HIDE as usize => { command(CMD_SHOW_ALL, None); LRESULT(0) }
         WM_TIMER => {
             if wp.0 == TIMER_FIRST_CHECK {
                 let _ = unsafe { KillTimer(Some(h), TIMER_FIRST_CHECK) };

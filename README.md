@@ -16,6 +16,7 @@ Incluye cuatro gadgets de serie: **Reloj** (hora con segundero, fecha, semana ac
 - Icono en la bandeja, inicio con Windows opcional, instancia única.
 - «Centro de gadgets»: ventana de gestión propia (instalar, activar, colocar y desinstalar gadgets) dibujada con el mismo motor que los gadgets.
 - Colocación fácil: acople automático con espaciado fijo, «Organizar gadgets», cambio de tamaño y bloqueo global o por gadget.
+- No molesta al jugar: se ocultan los gadgets del monitor donde hay un juego o vídeo a pantalla completa, y **Ctrl+Alt+G** los oculta o muestra todos desde cualquier app.
 
 ## Instalar
 
@@ -82,7 +83,7 @@ Ventana de gestión de la propia aplicación. Se cierra con **Esc** o con la **X
 
 - **Instalados**: una tarjeta por gadget con su nombre, versión, autor, descripción y los **permisos** que solicita. Cada tarjeta ofrece el interruptor de activar/desactivar, el interruptor **Siempre encima**, el interruptor **Bloqueado**, los botones de **monitor** (uno por pantalla, si hay más de una), **Restablecer** y el botón de **desinstalar** (papelera).
 - **Galería**: arriba, la versión de DeskGadgets con **Buscar ahora** / **Instalar**; debajo, el índice en línea para **instalar** o **actualizar** gadgets con un clic (con la confirmación de permisos habitual).
-- **Ajustes**: sección *Actualizaciones* (versión, **Buscar ahora** / **Instalar**, búsqueda automática), sección *Colocación* (**Bloquear todos los gadgets**, **Acoplar automáticamente**, **Espaciado**, **Organizar**) y sección *General*: **Iniciar con Windows**, **Ocultar gadgets**, **Instalar desde archivo**, **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
+- **Ajustes**: sección *Actualizaciones* (versión, **Buscar ahora** / **Instalar**, búsqueda automática), sección *Colocación* (**Bloquear todos los gadgets**, **Acoplar automáticamente**, **Espaciado**, **Organizar**) y sección *General*: **Iniciar con Windows**, **Ocultar gadgets** (también con **Ctrl+Alt+G**), **Ocultar durante juegos y pantalla completa**, **Instalar desde archivo**, **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
 
 Menú de un gadget (clic derecho sobre él):
 
@@ -105,7 +106,7 @@ Archivos de datos en `%APPDATA%\DeskGadgets\`:
 | Ruta | Contenido |
 |------|-----------|
 | `gadgets\*.wasm` | Gadgets instalados (`<id>.wasm`) |
-| `config.json` | `registry_url`, `lock_all`, `snap`, `gap`, `auto_update`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y`, `locked`, `width`, `height`, `settings` (valores de las opciones del gadget) |
+| `config.json` | `registry_url`, `lock_all`, `snap`, `gap`, `auto_update`, `hide_fullscreen`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y`, `locked`, `width`, `height`, `settings` (valores de las opciones del gadget) |
 | `data\<id>.json` | Datos que cada gadget guarda con `storage.set` (se borran al desinstalarlo) |
 | `updates\` | Instalador descargado de la última versión (se borra al arrancar) |
 | `log.txt` | Registro del anfitrión (errores de dibujo), útil al desarrollar |
@@ -346,7 +347,7 @@ MIT.
 
 ## English summary
 
-**DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/GPU/RAM/disks/network/uptime), Logitech (battery and status through G HUB, which must be installed) and Media player (what any app reports to Windows, with previous / play-pause / next). Gadgets snap to each other at a fixed gap while dragging or resizing (hold Alt to move freely), can be auto-arranged in a column, resized, and locked globally or one by one.
+**DeskGadgets** is a lightweight, open-source desktop-gadgets project for Windows 10/11. The host is a native Rust app that renders with Direct2D; gadgets are sandboxed WebAssembly plugins: a single `.wasm` file with a JSON manifest in a custom section named `gadget`. Bundled gadgets: Clock, System (CPU/GPU/RAM/disks/network/uptime), Logitech (battery and status through G HUB, which must be installed) and Media player (what any app reports to Windows, with previous / play-pause / next). Gadgets snap to each other at a fixed gap while dragging or resizing (hold Alt to move freely), can be auto-arranged in a column, resized, and locked globally or one by one. They hide on a monitor while a game or video is full screen there, and Ctrl+Alt+G hides or shows them all.
 
 - **Updates**: from v0.6.0 the app checks GitHub releases every 6 h, downloads and SHA-256-verifies the new installer, and notifies (Windows toast); gadget updates in the gallery are notified too.
 - **Install**: run `DeskGadgets-Setup-<version>.exe` from the latest release; it asks whether to install for the current user (`%LOCALAPPDATA%\Programs`, no admin) or for all users (`Program Files`, admin).
