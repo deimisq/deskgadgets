@@ -2,9 +2,14 @@ use gadget_sdk::{host, json, ui::*, Value};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-gadget_sdk::gadget!(r#"{"id":"system","name":"Sistema","version":"0.3.0","author":"DeskGadgets",
-  "description":"CPU, GPU, memoria, discos, red y tiempo encendido","icon":"\uE950","interval_ms":2000,"width":280,
-  "permissions":["system"]}"#, update);
+gadget_sdk::gadget!(r#"{"id":"system","name":"Sistema","version":"0.4.0","author":"DeskGadgets",
+  "description":"CPU, GPU, memoria, discos, red y tiempo encendido, con las secciones que elijas","icon":"\uE950","interval_ms":2000,"width":280,
+  "permissions":["system"],
+  "settings":[
+    {"key":"gpu","label":"Mostrar la GPU","type":"bool","default":true},
+    {"key":"discos","label":"Mostrar los discos","type":"bool","default":true},
+    {"key":"red","label":"Mostrar la red","type":"bool","default":true},
+    {"key":"encendido","label":"Mostrar el tiempo encendido","type":"bool","default":true}]}"#, update);
 
 static CPU_HISTORY: Mutex<VecDeque<f64>> = Mutex::new(VecDeque::new());
 
@@ -13,6 +18,8 @@ fn update() -> Value {
     if s.get("error").is_some() {
         return styled(s["error"].as_str().unwrap_or("error"), 13.0, 400, "bad");
     }
+    let opts = host::settings(); // an error object on apps before 0.7: everything is shown
+    let show = |k: &str| opts[k].as_bool().unwrap_or(true);
     let cpu = s["cpu"].as_f64().unwrap_or(0.0) / 100.0;
     let ram_used = s["ram_used"].as_f64().unwrap_or(0.0);
     let ram_total = s["ram_total"].as_f64().unwrap_or(1.0).max(1.0);
@@ -36,10 +43,10 @@ fn update() -> Value {
                 styled(&format!("{:.1} / {:.0} GB", ram_used / 1_073_741_824.0, ram_total / 1_073_741_824.0), 11.0, 400, "dim"),
             ]),
         ]),
-        divider(),
     ];
     // older hosts send no "gpu": the section is simply left out
-    if let Some(g) = s["gpu"].as_object() {
+    if let Some(g) = s["gpu"].as_object().filter(|_| show("gpu")) {
+        items.push(divider());
         let load = g["load"].as_f64().unwrap_or(0.0) / 100.0;
         let vram_total = g["vram_total"].as_f64().unwrap_or(0.0);
         let vram_used = g["vram_used"].as_f64().unwrap_or(0.0);
@@ -60,9 +67,12 @@ fn update() -> Value {
             gpu.push(bar(v, level_color(v, false)));
         }
         items.push(col(5.0, gpu));
-        items.push(divider());
     }
-    for d in s["disks"].as_array().into_iter().flatten() {
+    let disks = s["disks"].as_array().into_iter().flatten().filter(|_| show("discos"));
+    for (k, d) in disks.enumerate() {
+        if k == 0 {
+            items.push(divider());
+        }
         let total = d["total"].as_f64().unwrap_or(1.0).max(1.0);
         let free = d["free"].as_f64().unwrap_or(0.0);
         let used = 1.0 - free / total;
@@ -75,17 +85,20 @@ fn update() -> Value {
             bar(used, level_color(used, false)),
         ]));
     }
-    items.push(divider());
-    items.push(row(8.0, vec![
+    let (net, up) = (show("red"), show("encendido"));
+    if net || up {
+        items.push(divider());
+    }
+    if net { items.push(row(8.0, vec![
         icon("\u{E896}", 13.0, "good"),
         with(styled(&rate(s["net_down"].as_f64().unwrap_or(0.0)), 12.0, 400, "fg"), "flex", 1),
         icon("\u{E898}", 13.0, "accent"),
         with(styled(&rate(s["net_up"].as_f64().unwrap_or(0.0)), 12.0, 400, "fg"), "flex", 1),
-    ]));
-    items.push(row(8.0, vec![
+    ])); }
+    if up { items.push(row(8.0, vec![
         icon("\u{E7E8}", 13.0, "dim"),
         styled(&format!("Encendido {}", uptime(s["uptime_s"].as_u64().unwrap_or(0))), 12.0, 400, "dim"),
-    ]));
+    ])); }
     col(10.0, items)
 }
 

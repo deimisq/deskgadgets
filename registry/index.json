@@ -35,12 +35,12 @@
     {
         "id":  "system",
         "name":  "Sistema",
-        "version":  "0.3.0",
+        "version":  "0.4.0",
         "author":  "DeskGadgets",
-        "description":  "CPU, GPU, memoria, discos, red y tiempo encendido",
+        "description":  "CPU, GPU, memoria, discos, red y tiempo encendido, con las secciones que elijas",
         "icon":  "\ue950",
-        "min_app":  "",
-        "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/system-0.3.0.wasm",
-        "sha256":  "58b1c1035d0f74bf1177b34886f63916b43e3f974482dc979032664360615393"
+        "min_app":  "0.7.0",
+        "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/system-0.4.0.wasm",
+        "sha256":  "a960d4ce33de510e3e005891237ee87ce80491dd2995c07902abe992278b2458"
     }
 ]
