@@ -281,18 +281,20 @@ fn gallery_list(a: &App) -> Value {
                 let act = format!("c:{}", CMD_GALLERY + k as u32);
                 let btn = match inst {
                     Some(v) if v == e.version => json!({"t":"button","label":"Instalado","icon":"\u{E73E}","style":"disabled"}),
+                    _ if package::needs_app(&e.min_app).is_some() => json!({"t":"button","label":"Actualiza la app","icon":"\u{E895}","style":"disabled"}),
                     Some(_) => button("Actualizar", "primary", &act),
                     None => json!({"t":"button","label":"Instalar","icon":"\u{E896}","style":"primary","action":act}),
                 };
                 card(vec![row(12.0, vec![
                     icon(glyph(&e.icon), 22.0, "accent"),
-                    col(3.0, vec![
+                    col(3.0, [
                         row(8.0, vec![
                             text(&e.name, 15.0, 600, "fg"),
                             text(&format!("v{}  ·  {}", e.version, e.author), 11.0, 400, "faint"),
                         ]),
                         wrap(&e.description, 12.0, "dim"),
-                    ]),
+                    ].into_iter().chain(package::needs_app(&e.min_app).map(|v|
+                        wrap(&format!("Necesita DeskGadgets {v} o posterior. Actualiza la app arriba y después instala el gadget."), 12.0, "warn"))).collect()),
                     btn,
                 ])])
             }).collect();

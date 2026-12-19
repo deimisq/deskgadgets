@@ -6,6 +6,7 @@
         "author":  "DeskGadgets",
         "description":  "Hora con segundero, fecha, semana actual, n\u00famero de semana, cu\u00e1nto queda del d\u00eda y del a\u00f1o, y cron\u00f3metro",
         "icon":  "\ue823",
+        "min_app":  "0.7.0",
         "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/clock-0.4.0.wasm",
         "sha256":  "b9f0cc7439cd4950d9684921a257617f154517445f9323b2d38ef0a933425213"
     },
@@ -16,6 +17,7 @@
         "author":  "DeskGadgets",
         "description":  "Bater\u00eda, autonom\u00eda, carga y conexi\u00f3n de tus dispositivos Logitech (v\u00eda G HUB), con aviso de bater\u00eda baja",
         "icon":  "\ue772",
+        "min_app":  "0.10.0",
         "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/logitech-0.4.0.wasm",
         "sha256":  "e286d4db05e8683a491c9490f4e170780086b861762b85da0b2a3606ec7c6d30"
     },
@@ -26,6 +28,7 @@
         "author":  "DeskGadgets",
         "description":  "Lo que suena en Spotify, el navegador u otra app, con pausa, anterior y siguiente",
         "icon":  "\ue8d6",
+        "min_app":  "0.8.0",
         "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/media-0.1.0.wasm",
         "sha256":  "dbb76341c9a35bc182559e49b46b9c9e939943979f8e77bb39f3df18ca32a5b3"
     },
@@ -36,6 +39,7 @@
         "author":  "DeskGadgets",
         "description":  "CPU, GPU, memoria, discos, red y tiempo encendido",
         "icon":  "\ue950",
+        "min_app":  "",
         "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/system-0.3.0.wasm",
         "sha256":  "58b1c1035d0f74bf1177b34886f63916b43e3f974482dc979032664360615393"
     }

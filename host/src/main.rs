@@ -815,10 +815,11 @@ fn build_menu(a: &mut App, target: Option<HWND>) -> HMENU {
                     let inst = a.installed.iter().find(|i| i.manifest.id == e.id).map(|i| i.manifest.version.clone());
                     let label = match inst {
                         Some(v) if v == e.version => format!("{} — {}  (instalado)", e.name, e.author),
+                        _ if let Some(v) = package::needs_app(&e.min_app) => format!("{} — {}  (necesita DeskGadgets {v})", e.name, e.author),
                         Some(v) => format!("{} — {}  (actualizar v{v} → v{})", e.name, e.author, e.version),
                         None => format!("{} — {}  v{}", e.name, e.author, e.version),
                     };
-                    add(gal, CMD_GALLERY + k as u32, &label, false, true);
+                    add(gal, CMD_GALLERY + k as u32, &label, false, package::needs_app(&e.min_app).is_none());
                 }
                 if entries.is_empty() {
                     add(gal, 0, "(galería vacía)", false, false);
@@ -1034,6 +1035,7 @@ fn notify_gadget_updates(a: &mut App, entries: &[Entry]) {
     let fresh: Vec<&Entry> = entries.iter()
         .filter(|e| a.installed.iter().any(|i| i.manifest.id == e.id && update::newer(&e.version, &i.manifest.version)))
         .filter(|e| !a.notified.contains(&format!("{}@{}", e.id, e.version)))
+        .filter(|e| package::needs_app(&e.min_app).is_none()) // offered after the app update
         .collect();
     a.notified.extend(fresh.iter().map(|e| format!("{}@{}", e.id, e.version)));
     let names: Vec<String> = fresh.iter().map(|e| format!("{} {}", e.name, e.version)).collect();

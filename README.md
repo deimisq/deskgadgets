@@ -206,6 +206,7 @@ JSON en la sección personalizada `gadget` del archivo `.wasm`.
 | `permissions` | lista | `[]` | Permisos solicitados; uno desconocido invalida el paquete. |
 | `icon` | texto | `""` | Opcional. Glifo de Segoe Fluent Icons (p. ej. `"\uE772"`) que se muestra en el Centro de gadgets y en la galería. |
 | `settings` | lista | `[]` | Opciones que el usuario cambia en el Centro de gadgets (*Instalados*), hasta 16. Cada una: `key`, `label`, `type` (`"bool"`, un interruptor, o `"choice"`, con `options`: de 1 a 8 textos) y `default`. Desde la app 0.7. |
+| `min_app` | texto | `""` | Opcional. Versión mínima de DeskGadgets que necesita, p. ej. `"0.10.0"`; con una app más vieja la galería pide actualizarla antes y la instalación se rechaza. `build.ps1` la calcula para la galería a partir de los permisos y las opciones. Desde la app 0.10.1. |
 
 Ejemplo de `settings`:
 

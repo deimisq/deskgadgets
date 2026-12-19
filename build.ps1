@@ -23,6 +23,7 @@ Copy-Item "$target/release/deskgadgets.exe" dist/DeskGadgets.exe
 # is published by pushing, without an app release. Files are never overwritten: a cached (older) index.json
 # still finds the file and hash it names.
 New-Item -ItemType Directory -Force registry/gadgets | Out-Null
+$since = @{ media = "0.8.0"; notify = "0.10.0" } # permission -> first app version that has it
 $index = foreach ($g in $gadgets) {
     $src = [IO.File]::ReadAllText("$PSScriptRoot/gadgets/$g/src/lib.rs", [Text.Encoding]::UTF8)
     $m = [regex]::Match($src, 'gadget!\(r#"(.*?)"#', 'Singleline').Groups[1].Value | ConvertFrom-Json
@@ -32,8 +33,13 @@ $index = foreach ($g in $gadgets) {
     } elseif ((Get-FileHash $file).Hash -ne (Get-FileHash "dist/$g.wasm").Hash) {
         Write-Warning "$($m.id) ha cambiado pero sigue en la version $($m.version): sube su version para publicarlo"
     }
+    # oldest app that has what the gadget uses, so the gallery can say "update the app first"
+    $min = [version]$(if ($m.min_app) { $m.min_app } else { "0.0.0" })
+    if ($m.settings -and $min -lt [version]"0.7.0") { $min = [version]"0.7.0" }
+    foreach ($p in $m.permissions) { if ($since[$p] -and [version]$since[$p] -gt $min) { $min = [version]$since[$p] } }
     [ordered]@{
         id = $m.id; name = $m.name; version = $m.version; author = $m.author; description = $m.description; icon = $m.icon
+        min_app = $(if ($min -gt [version]"0.0.0") { "$min" } else { "" })
         url = "https://raw.githubusercontent.com/$Owner/deskgadgets/main/$file"
         sha256 = (Get-FileHash $file -Algorithm SHA256).Hash.ToLower()
     }

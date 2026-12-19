@@ -28,6 +28,14 @@ pub struct Manifest {
     /// Options shown in the gadget center; the gadget reads their values with `settings.get`.
     #[serde(default)]
     pub settings: Vec<Setting>,
+    /// Oldest DeskGadgets version the gadget works with ("" = any).
+    #[serde(default)]
+    pub min_app: String,
+}
+
+/// The app version a gadget asks for, when this app is older than that.
+pub fn needs_app(min_app: &str) -> Option<&str> {
+    crate::update::newer(min_app, env!("CARGO_PKG_VERSION")).then_some(min_app)
 }
 
 #[derive(Deserialize, Clone, Debug)]
@@ -78,6 +86,9 @@ pub struct Entry {
     pub description: String,
     #[serde(default)]
     pub icon: String,
+    /// See `Manifest::min_app`; written by build.ps1 so the gallery can tell before downloading.
+    #[serde(default)]
+    pub min_app: String,
 }
 
 pub struct Installed {
@@ -92,8 +103,11 @@ pub fn manifest(wasm: &[u8]) -> Result<Manifest, String> {
     if m.id.is_empty() || m.id.len() > 64 || !m.id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-' || b == b'_') {
         return Err(format!("id inválido: '{}' (usa a-z, 0-9, - o _)", m.id));
     }
+    if let Some(v) = needs_app(&m.min_app) {
+        return Err(format!("necesita DeskGadgets {v} o posterior: actualiza la app primero"));
+    }
     if let Some(p) = m.permissions.iter().find(|p| !PERMISSIONS.iter().any(|(k, _)| k == p)) {
-        return Err(format!("permiso desconocido: '{p}'"));
+        return Err(format!("permiso desconocido: '{p}' (puede que necesite una versión más nueva de DeskGadgets)"));
     }
     if m.settings.len() > 16 {
         return Err("demasiadas opciones (máximo 16)".into());
@@ -227,6 +241,14 @@ mod tests {
         assert!(manifest(b"\0asm\x01\0\0\0").is_err());
         assert!(manifest(b"garbage").is_err());
         assert!(manifest(&wasm_with(br#"{"id":"a","name":"X","version":"1","settings":[{"key":"k","label":"K","type":"choice","options":[]}]}"#)).is_err());
+    }
+
+    #[test]
+    fn knows_when_the_app_is_too_old() {
+        assert_eq!(needs_app("99.0.0"), Some("99.0.0"));
+        assert_eq!((needs_app(""), needs_app("0.1.0"), needs_app(env!("CARGO_PKG_VERSION"))), (None, None, None));
+        let m = br#"{"id":"x","name":"X","version":"1.0.0","min_app":"99.0.0"}"#;
+        assert!(manifest(&wasm_with(m)).unwrap_err().contains("99.0.0"));
     }
 
     #[test]
