@@ -42,5 +42,16 @@
         "min_app":  "0.7.0",
         "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/system-0.5.0.wasm",
         "sha256":  "8eeb9d58e9b79d20d4ff1066a45267e414278b0416257a16dcba8cbbea13330a"
+    },
+    {
+        "id":  "weather",
+        "name":  "Clima",
+        "version":  "0.1.0",
+        "author":  "DeskGadgets",
+        "description":  "Tiempo actual y previsi\u00f3n de tu ciudad. Env\u00eda el nombre de la ciudad a Open-Meteo.com",
+        "icon":  "\ue753",
+        "min_app":  "0.12.0",
+        "url":  "https://raw.githubusercontent.com/deimisq/deskgadgets/main/registry/gadgets/weather-0.1.0.wasm",
+        "sha256":  "844ef6aa8be54faef45cb5de81607307f70db664530dc6115ea80b7ab1f3e99c"
     }
 ]

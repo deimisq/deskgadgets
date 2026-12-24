@@ -95,6 +95,11 @@ pub fn act(action: &str) {
             app(|a| { set_setting(a, id, key, v); refresh(a) });
             return;
         }
+        // "edit:<gadget id>:<key>": asks for a text, number or secret option
+        (Some("edit"), Some(id), Some(key)) => {
+            edit(id, key);
+            return;
+        }
         (Some("close"), _, _) => {
             app(close);
             return;
@@ -107,6 +112,41 @@ pub fn act(action: &str) {
         _ => {}
     }
     app(refresh);
+}
+
+fn edit(id: &str, key: &str) {
+    let found = app(|a| {
+        let m = &a.installed.iter().find(|i| i.manifest.id == id)?.manifest;
+        let st = m.settings.iter().find(|s| s.key == key)?.clone();
+        Some((shown(&settings_of(a, m)[key]), st, a.mgr.as_ref().map(|m| m.hwnd)))
+    });
+    let Some((current, st, owner)) = found.flatten() else { return };
+    let secret = st.kind == "secret";
+    let mut label = match (st.kind.as_str(), st.min, st.max) {
+        ("secret", ..) => format!("{}. Se guarda cifrada en este equipo; déjala vacía para borrarla.", st.label),
+        ("number", Some(a), Some(b)) => format!("{} (de {a} a {b})", st.label),
+        _ => st.label.clone(),
+    };
+    let mut typed = if secret { String::new() } else { current };
+    while let Some(t) = prompt::text(owner, &label, &typed, secret, package::MAX_TEXT) {
+        let v = if st.kind == "number" { t.replace(',', ".").parse::<f64>().map(Value::from).unwrap_or_default() } else { Value::String(t.clone()) };
+        if st.valid(&v) {
+            app(|a| { set_setting(a, id, key, v); refresh(a) });
+            return;
+        }
+        if !label.starts_with("Valor no válido") {
+            label = format!("Valor no válido. {label}");
+        }
+        typed = t;
+    }
+}
+
+/// An option's value as text: numbers without a trailing ".0".
+fn shown(v: &Value) -> String {
+    match v {
+        Value::String(s) => s.clone(),
+        v => v.as_f64().map(|n| n.to_string()).unwrap_or_default(),
+    }
 }
 
 // ---------- UI ----------
@@ -174,8 +214,8 @@ fn perms_text(perms: &[String]) -> String {
     if perms.is_empty() {
         return "Sin permisos especiales".into();
     }
-    let names: Vec<&str> = perms.iter()
-        .map(|p| caps::PERMISSIONS.iter().find(|(k, _)| k == p).map(|(_, d)| *d).unwrap_or(p))
+    let names: Vec<String> = perms.iter()
+        .map(|p| caps::describe(p).unwrap_or(p.clone()))
         .collect();
     format!("Permisos: {}", names.join(" · "))
 }
@@ -201,7 +241,7 @@ fn installed(a: &App) -> Value {
                         text(&format!("v{}  ·  {}", m.version, if m.author.is_empty() { "autor desconocido" } else { &m.author }), 11.0, 400, "faint"),
                     ]),
                     wrap(&m.description, 12.0, "dim"),
-                    text(&perms_text(&m.permissions), 11.0, 400, "faint"),
+                    wrap(&perms_text(&m.permissions), 11.0, "faint"),
                 ]),
                 json!({"t":"button","icon":"\u{E74D}","style":"danger","action":format!("c:{}", CMD_UNINSTALL + k as u32)}),
                 toggle(g.enabled, &format!("c:{}", CMD_TOGGLE + k as u32)),
@@ -242,11 +282,20 @@ fn installed(a: &App) -> Value {
             for st in &m.settings {
                 let v = &values[&st.key];
                 let set = |v: Value| format!("set:{}:{}={v}", m.id, st.key);
-                let control = if st.kind == "bool" {
-                    toggle(v == true, &set(Value::Bool(!(v == true))))
-                } else {
-                    row(4.0, st.options.iter().map(|o| json!({"t":"button","label":o,"style":"ghost",
-                        "selected": v == o.as_str(), "action": set(Value::String(o.clone()))})).collect())
+                let control = match st.kind.as_str() {
+                    "bool" => toggle(v == true, &set(Value::Bool(!(v == true)))),
+                    "choice" => row(4.0, st.options.iter().map(|o| json!({"t":"button","label":o,"style":"ghost",
+                        "selected": v == o.as_str(), "action": set(Value::String(o.clone()))})).collect()),
+                    kind => {
+                        let s = shown(v);
+                        let s = match () {
+                            _ if s.is_empty() => "Escribir…".into(),
+                            _ if kind == "secret" => "••••••••".into(),
+                            _ if s.chars().count() > 32 => s.chars().take(31).chain(['…']).collect(),
+                            _ => s,
+                        };
+                        json!({"t":"button","label":s,"icon":"\u{E70F}","style":"ghost","action":format!("edit:{}:{}", m.id, st.key)})
+                    }
                 };
                 let mut label = text(&st.label, 12.0, 400, "dim");
                 label["flex"] = json!(1);

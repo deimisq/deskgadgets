@@ -82,6 +82,24 @@ pub mod host {
     pub fn notify(title: &str, text: &str) -> bool {
         call("notify.show", &serde_json::json!({ "title": title, "text": text }))["ok"] == true
     }
+
+    /// Reads an https address (permission `http:<host>`, app 0.12+). Never waits: call it on every update with
+    /// the same `url`. Returns `{"pending":true}` until the first answer arrives (then `update` runs again),
+    /// `{"error":"..."}`, or `{"status":200,"json":...,"age_s":n}` (`"body"` instead of `"json"` if it is not JSON).
+    /// The answer is reused for `max_age_s` seconds. For headers, use `call("http.get", ...)`.
+    pub fn http_get(url: &str, max_age_s: u32) -> Value {
+        call("http.get", &serde_json::json!({ "url": url, "max_age_s": max_age_s }))
+    }
+}
+
+/// Percent-encodes a value for a URL: `encode("São Paulo")` → `S%C3%A3o%20Paulo`.
+pub fn encode(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+#[test]
+fn encodes_url_values() {
+    assert_eq!(encode("São Paulo&a=1"), "S%C3%A3o%20Paulo%26a%3D1");
 }
 
 /// Builders for the UI tree. Every node is plain JSON, so you can also write it by hand.
@@ -117,6 +135,8 @@ pub mod ui {
         if !label.is_empty() { b["label"] = label.into(); }
         b
     }
+    /// Makes a node open an https page in the browser when clicked (permission `link`, app 0.12+).
+    pub fn link(node: Value, url: &str) -> Value { with(node, "action", format!("open:{url}")) }
     /// Sets a property on a node: `with(text("x"), "align", "right")`.
     pub fn with(mut node: Value, key: &str, v: impl Into<Value>) -> Value {
         node[key] = v.into();

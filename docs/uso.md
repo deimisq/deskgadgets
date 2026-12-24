@@ -41,7 +41,7 @@ En *Ajustes → Actualizaciones* puedes buscar al momento o desactivar la búsqu
 
 Ventana de gestión de la propia aplicación. Se cierra con **Esc** o con la **X**; se arrastra desde cualquier zona que no sea clicable. Tiene tres pestañas:
 
-- **Instalados**: una tarjeta por gadget con su nombre, versión, autor, descripción y los **permisos** que solicita. Cada tarjeta ofrece el interruptor de activar/desactivar, el interruptor **Siempre encima**, el interruptor **Bloqueado**, los botones de **monitor** (uno por pantalla, si hay más de una), **Restablecer** y el botón de **desinstalar** (papelera).
+- **Instalados**: una tarjeta por gadget con su nombre, versión, autor, descripción y los **permisos** que solicita. Cada tarjeta ofrece el interruptor de activar/desactivar, el interruptor **Siempre encima**, el interruptor **Bloqueado**, los botones de **monitor** (uno por pantalla, si hay más de una), **Restablecer** y el botón de **desinstalar** (papelera). Debajo aparecen las opciones propias del gadget; las que llevan un lápiz (textos, números y claves) se escriben en una ventana.
 - **Galería**: arriba, la versión de DeskGadgets con **Buscar ahora** / **Instalar**; debajo, el índice en línea para **instalar** o **actualizar** gadgets con un clic (con la confirmación de permisos habitual).
 - **Ajustes**: sección *Actualizaciones* (versión, **Buscar ahora** / **Instalar**, búsqueda automática), sección *Colocación* (**Bloquear todos los gadgets**, **Acoplar automáticamente**, **Espaciado**, **Organizar**) y sección *General*: **Iniciar con Windows**, **Ocultar gadgets** (también con **Ctrl+Alt+G**), **Ocultar durante juegos y pantalla completa**, **Instalar desde archivo**, **Crea tu propio gadget** (abre la [guía](crear-gadgets.md)), **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
 
@@ -66,7 +66,7 @@ Archivos de datos en `%APPDATA%\DeskGadgets\`:
 | Ruta | Contenido |
 |------|-----------|
 | `gadgets\*.wasm` | Gadgets instalados (`<id>.wasm`) |
-| `config.json` | `registry_url`, `lock_all`, `snap`, `gap`, `auto_update`, `hide_fullscreen`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y`, `locked`, `width`, `height`, `settings` (valores de las opciones del gadget) |
+| `config.json` | `registry_url`, `lock_all`, `snap`, `gap`, `auto_update`, `hide_fullscreen`, y por gadget: `enabled`, `topmost`, `monitor`, `x`, `y`, `locked`, `width`, `height`, `settings` (valores de las opciones del gadget; las claves, cifradas para tu usuario de Windows) |
 | `data\<id>.json` | Datos que cada gadget guarda con `storage.set` (se borran al desinstalarlo) |
 | `updates\` | Instalador descargado de la última versión (se borra al arrancar) |
 | `log.txt` | Registro del anfitrión (errores de dibujo), útil al desarrollar |

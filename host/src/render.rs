@@ -466,7 +466,7 @@ impl Renderer {
                     }
                     return Ok(());
                 }
-                Kind::Text(l, c) => rt.DrawTextLayout(pt(x, y), l, &brush(c)?, D2D1_DRAW_TEXT_OPTIONS_NONE),
+                Kind::Text(l, c) => rt.DrawTextLayout(pt(x, y), l, &brush(c)?, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT),
                 Kind::Bar(v, c) => {
                     let r = it.h / 2.0;
                     let rr = |w: f32| D2D1_ROUNDED_RECT { rect: D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + it.h }, radiusX: r, radiusY: r };

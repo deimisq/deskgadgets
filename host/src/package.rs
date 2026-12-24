@@ -1,10 +1,14 @@
 //! Gadget packages: a single `.wasm` file whose `gadget` custom section holds the JSON manifest.
-use crate::caps::PERMISSIONS;
+use crate::caps;
 use serde::Deserialize;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 use windows::core::HSTRING;
-use windows::Win32::Security::Cryptography::{BCryptHash, BCRYPT_SHA256_ALG_HANDLE};
+use windows::core::PCWSTR;
+use windows::Win32::Foundation::{LocalFree, HLOCAL};
+use windows::Win32::Security::Cryptography::{
+    BCryptHash, CryptProtectData, CryptUnprotectData, BCRYPT_SHA256_ALG_HANDLE, CRYPTPROTECT_UI_FORBIDDEN, CRYPT_INTEGER_BLOB,
+};
 use windows::Win32::System::Com::Urlmon::URLDownloadToFileW;
 
 #[derive(Deserialize, Clone, Debug)]
@@ -42,31 +46,77 @@ pub fn needs_app(min_app: &str) -> Option<&str> {
 pub struct Setting {
     pub key: String,
     pub label: String,
-    /// "bool" (a switch) or "choice" (one of `options`).
+    /// "bool" (a switch), "choice" (one of `options`), "text", "number" (between `min` and `max`)
+    /// or "secret" (a password or API key: hidden on screen and encrypted on disk).
     #[serde(rename = "type")]
     pub kind: String,
     #[serde(default)]
     pub options: Vec<String>,
     #[serde(default)]
     pub default: Value,
+    pub min: Option<f64>,
+    pub max: Option<f64>,
 }
 
 impl Setting {
     /// `v` if it is valid for this setting, else the default (or false / the first option).
     pub fn value(&self, v: Option<&Value>) -> Value {
-        let ok = |v: &Value| if self.kind == "bool" { v.is_boolean() } else { v.as_str().is_some_and(|s| self.options.iter().any(|o| o == s)) };
-        match v.filter(|v| ok(v)).or(Some(&self.default).filter(|v| ok(v))) {
+        match v.filter(|v| self.valid(v)).or(Some(&self.default).filter(|v| self.valid(v))) {
             Some(v) => v.clone(),
-            None if self.kind == "bool" => Value::Bool(false),
-            None => Value::String(self.options[0].clone()),
+            None => match self.kind.as_str() {
+                "bool" => Value::Bool(false),
+                "choice" => Value::String(self.options[0].clone()),
+                "number" => 0f64.clamp(self.min.unwrap_or(f64::MIN), self.max.unwrap_or(f64::MAX)).into(),
+                _ => Value::String(String::new()),
+            },
+        }
+    }
+
+    pub fn valid(&self, v: &Value) -> bool {
+        match self.kind.as_str() {
+            "bool" => v.is_boolean(),
+            "choice" => v.as_str().is_some_and(|s| self.options.iter().any(|o| o == s)),
+            "number" => v.as_f64().is_some_and(|n| self.min.is_none_or(|m| n >= m) && self.max.is_none_or(|m| n <= m)),
+            _ => v.as_str().is_some_and(|s| s.chars().count() <= MAX_TEXT && !s.contains(char::is_control)),
         }
     }
 }
 
+pub const MAX_TEXT: usize = 500;
+
+/// Encrypts a secret option for this Windows user (DPAPI), as hex. None if Windows refuses.
+pub fn protect(secret: &str) -> Option<String> {
+    crypt(secret.as_bytes(), true).map(|b| b.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn unprotect(hex: &str) -> Option<String> {
+    let b: Option<Vec<u8>> = hex.as_bytes().chunks(2).map(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok()).collect();
+    String::from_utf8(crypt(&b?, false)?).ok()
+}
+
+fn crypt(data: &[u8], protect: bool) -> Option<Vec<u8>> {
+    let input = CRYPT_INTEGER_BLOB { cbData: data.len() as u32, pbData: data.as_ptr() as _ };
+    let mut out = CRYPT_INTEGER_BLOB::default();
+    unsafe {
+        if protect {
+            CryptProtectData(&input, PCWSTR::null(), None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
+        } else {
+            CryptUnprotectData(&input, None, None, None, None, CRYPTPROTECT_UI_FORBIDDEN, &mut out).ok()?;
+        }
+        let v = std::slice::from_raw_parts(out.pbData, out.cbData as usize).to_vec();
+        LocalFree(Some(HLOCAL(out.pbData as _)));
+        Some(v)
+    }
+}
+
 impl Manifest {
-    /// Every setting's value, from the user's saved ones.
+    /// Every setting's value, from the user's saved ones (secrets are saved encrypted).
     pub fn settings_values(&self, saved: &serde_json::Map<String, Value>) -> Value {
-        Value::Object(self.settings.iter().map(|s| (s.key.clone(), s.value(saved.get(&s.key)))).collect())
+        Value::Object(self.settings.iter().map(|s| {
+            let v = saved.get(&s.key);
+            let v = if s.kind == "secret" { s.value(v.and_then(Value::as_str).and_then(unprotect).map(Value::String).as_ref()) } else { s.value(v) };
+            (s.key.clone(), v)
+        }).collect())
     }
 }
 fn default_interval() -> u64 { 2000 }
@@ -106,16 +156,21 @@ pub fn manifest(wasm: &[u8]) -> Result<Manifest, String> {
     if let Some(v) = needs_app(&m.min_app) {
         return Err(format!("necesita DeskGadgets {v} o posterior: actualiza la app primero"));
     }
-    if let Some(p) = m.permissions.iter().find(|p| !PERMISSIONS.iter().any(|(k, _)| k == p)) {
+    if let Some(p) = m.permissions.iter().find(|p| caps::describe(p).is_none()) {
         return Err(format!("permiso desconocido: '{p}' (puede que necesite una versión más nueva de DeskGadgets)"));
     }
     if m.settings.len() > 16 {
         return Err("demasiadas opciones (máximo 16)".into());
     }
     for st in &m.settings {
-        let options_ok = if st.kind == "choice" { (1..=8).contains(&st.options.len()) } else { st.kind == "bool" };
-        if st.key.is_empty() || st.key.len() > 32 || st.label.is_empty() || !options_ok {
-            return Err(format!("opción inválida: '{}' (type \"bool\", o \"choice\" con 1 a 8 options)", st.key));
+        let kind_ok = match st.kind.as_str() {
+            "bool" | "text" | "secret" => true,
+            "choice" => (1..=8).contains(&st.options.len()),
+            "number" => st.min.unwrap_or(f64::MIN) <= st.max.unwrap_or(f64::MAX),
+            _ => false,
+        };
+        if st.key.is_empty() || st.key.len() > 32 || st.label.is_empty() || !kind_ok {
+            return Err(format!("opción inválida: '{}' (type \"bool\", \"text\", \"number\", \"secret\", o \"choice\" con 1 a 8 options)", st.key));
         }
     }
     m.interval_ms = m.interval_ms.clamp(250, 3_600_000);
@@ -259,6 +314,24 @@ mod tests {
         let saved = serde_json::json!({"h24": "yes", "view": "Hora"});
         assert_eq!(m.settings_values(saved.as_object().unwrap()), serde_json::json!({"h24": true, "view": "Hora"}));
         assert_eq!(m.settings_values(&Default::default()), serde_json::json!({"h24": true, "view": "Todo"}));
+    }
+
+    #[test]
+    fn typed_settings() {
+        let m = manifest(&wasm_with(br#"{"id":"a","name":"X","version":"1","permissions":["http:api.x.com","link"],"settings":[
+            {"key":"city","label":"C","type":"text","default":"Lima"},
+            {"key":"n","label":"N","type":"number","min":5,"max":10},
+            {"key":"k","label":"K","type":"secret"}]}"#)).unwrap();
+        assert_eq!(m.settings_values(&Default::default()), serde_json::json!({"city": "Lima", "n": 5.0, "k": ""}));
+        let enc = protect("clave-ñ").unwrap();
+        assert!(!enc.contains("clave"));
+        let saved = serde_json::json!({"city": "a\nb", "n": 11, "k": enc});
+        assert_eq!(m.settings_values(saved.as_object().unwrap()), serde_json::json!({"city": "Lima", "n": 5.0, "k": "clave-ñ"}));
+        let plain = serde_json::json!({"k": "sin cifrar", "n": 7});
+        assert_eq!(m.settings_values(plain.as_object().unwrap()), serde_json::json!({"city": "Lima", "n": 7, "k": ""}));
+        for p in ["http:192.168.1.1", "http:localhost", "http:*.x.com", "http:"] {
+            assert!(manifest(&wasm_with(format!(r#"{{"id":"a","name":"X","version":"1","permissions":["{p}"]}}"#).as_bytes())).is_err(), "{p}");
+        }
     }
 
     #[test]

@@ -39,12 +39,15 @@
     <td align="center" width="50%"><img src="docs/assets/logitech.png" alt="Logitech" width="280"><br><b>Logitech</b><br>Batería y autonomía, con aviso de batería baja</td>
     <td align="center" width="50%"><img src="docs/assets/reproductor.png" alt="Reproductor" width="280"><br><b>Reproductor</b><br>Controla lo que suena en Spotify, el navegador u otra app</td>
   </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/assets/clima.png" alt="Clima" width="280"><br><b>Clima</b><br>Tiempo actual y próximos días de tu ciudad. Se instala desde la galería</td>
+  </tr>
 </table>
 
 ## Por qué DeskGadgets
 
 - **Ligero de verdad.** App nativa en Rust que dibuja con Direct2D, sin navegador embebido.
-- **Gadgets aislados.** Cada uno es un único archivo WebAssembly en un sandbox, con límites de CPU y memoria, y te pide permiso al instalarlo.
+- **Gadgets aislados.** Cada uno es un único archivo WebAssembly en un sandbox, con límites de CPU y memoria, y te pide permiso al instalarlo. Si usa internet, te muestra a qué sitios se conecta.
 - **Galería integrada.** Instala y actualiza gadgets con un clic, con verificación SHA-256.
 - **Se colocan solos.** Acople automático, varios monitores, tamaño ajustable y bloqueo de posición.
 - **No molesta al jugar.** Se oculta en el monitor donde hay un juego o vídeo a pantalla completa. **Ctrl+Alt+G** oculta o muestra todo.

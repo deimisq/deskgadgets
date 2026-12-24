@@ -56,7 +56,7 @@ cargo build --release --target wasm32-unknown-unknown
 
 Instálalo con **Instalar desde archivo…** o copiándolo a `%APPDATA%\DeskGadgets\gadgets\` (el id del manifiesto da el nombre del archivo al instalar desde el menú). Para que `build.ps1` lo incluya, colócalo en `gadgets/<nombre>/` como paquete `gadget-<nombre>`.
 
-La macro `gadget!` incrusta el manifiesto en la sección personalizada `gadget` del Wasm y exporta `update`. El SDK ofrece `host::call`, `host::log`, `host::action` (último clic), `host::settings` (valores de las opciones), `host::load` / `host::save` (datos guardados) y los constructores `ui::{col, row, text, styled, icon, bar, ring, spark, divider, button, with, level_color}`. Los nodos son JSON plano: también puedes escribirlos a mano.
+La macro `gadget!` incrusta el manifiesto en la sección personalizada `gadget` del Wasm y exporta `update`. El SDK ofrece `host::call`, `host::log`, `host::action` (último clic), `host::settings` (valores de las opciones), `host::load` / `host::save` (datos guardados), `host::http_get` (internet), `encode` (valores para una URL) y los constructores `ui::{col, row, text, styled, icon, bar, ring, spark, divider, button, link, with, level_color}`. Los nodos son JSON plano: también puedes escribirlos a mano.
 
 ### Referencia de la ABI
 
@@ -96,7 +96,7 @@ JSON en la sección personalizada `gadget` del archivo `.wasm`.
 | `width` | número | `280` | Ancho en DIPs; se limita a 120–640. |
 | `permissions` | lista | `[]` | Permisos solicitados; uno desconocido invalida el paquete. |
 | `icon` | texto | `""` | Opcional. Glifo de Segoe Fluent Icons (p. ej. `"\uE772"`) que se muestra en el Centro de gadgets y en la galería. |
-| `settings` | lista | `[]` | Opciones que el usuario cambia en el Centro de gadgets (*Instalados*), hasta 16. Cada una: `key`, `label`, `type` (`"bool"`, un interruptor, o `"choice"`, con `options`: de 1 a 8 textos) y `default`. Desde la app 0.7. |
+| `settings` | lista | `[]` | Opciones que el usuario cambia en el Centro de gadgets (*Instalados*), hasta 16. Cada una: `key`, `label`, `type` y `default`. Ver [tipos de opción](#tipos-de-opción). Desde la app 0.7. |
 | `min_app` | texto | `""` | Opcional. Versión mínima de DeskGadgets que necesita, p. ej. `"0.10.0"`; con una app más vieja la galería pide actualizarla antes y la instalación se rechaza. `build.ps1` la calcula para la galería a partir de los permisos y las opciones. Desde la app 0.10.1. |
 
 Ejemplo de `settings`:
@@ -107,6 +107,26 @@ Ejemplo de `settings`:
   {"key": "crono", "label": "Mostrar el cronómetro", "type": "bool", "default": true}
 ]
 ```
+
+#### Tipos de opción
+
+| `type` | Control | Valor que recibe el gadget |
+|--------|---------|----------------------------|
+| `bool` | Interruptor | `true` / `false` |
+| `choice` | Botones, uno por cada texto de `options` (de 1 a 8) | El texto elegido |
+| `text` | Una línea de texto, hasta 500 caracteres (app 0.12+) | Texto, `""` si está vacío |
+| `number` | Un número, entre `min` y `max` si los indicas (app 0.12+) | Número |
+| `secret` | Contraseña o clave de API: no se ve en pantalla y se guarda cifrada para el usuario de Windows (app 0.12+) | El texto en claro, `""` si está vacía |
+
+```json
+"settings": [
+  {"key": "ciudad", "label": "Ciudad", "type": "text", "default": "Madrid"},
+  {"key": "minutos", "label": "Minutos", "type": "number", "min": 1, "max": 60, "default": 25},
+  {"key": "clave", "label": "Clave de API", "type": "secret"}
+]
+```
+
+No pongas una clave en `default` ni en el código: cualquiera puede leerla dentro del `.wasm`.
 
 ### Métodos del anfitrión (`host.call`)
 
@@ -148,6 +168,29 @@ Los errores devuelven `{"error": "..."}`.
 
 **`notify.show`** (permiso `notify`, desde la app 0.10). Argumento `{"title": "...", "text": "..."}`: muestra una notificación de Windows con el nombre del gadget al pie. Como máximo una cada 30 s por gadget; si no se muestra devuelve `{"error": ...}`, si no `{"ok": true}`. En Rust: `host::notify(title, text)`.
 
+**`http.get`** (permiso `http:<sitio>`, desde la app 0.12). Lee una dirección `https://` de un sitio declarado en `permissions`. Argumentos: `url`, `headers` (opcional, objeto con textos) y `max_age_s` (opcional, cuánto se reutiliza la respuesta: 600 por defecto, de 30 a 86 400).
+
+No espera a la red: devuelve lo que haya en ese momento, y cuando llega una respuesta la app llama a `update` otra vez. Por eso se llama en **cada** `update` con los mismos argumentos:
+
+| Resultado | Significado |
+|-----------|-------------|
+| `{"pending": true}` | Aún no hay respuesta |
+| `{"status": 200, "json": ..., "age_s": 12}` | Respuesta y su antigüedad en segundos; `body` (texto) en vez de `json` si no es JSON |
+| `{"error": "...", "status": 404}` | Falló; `status` solo si el servidor contestó. Se reintenta pasado un minuto |
+
+Si ya hubo una respuesta buena y la siguiente falla, se sigue devolviendo la buena: mira `age_s` para avisar de que es antigua.
+
+```rust
+// permissions: ["http:api.ejemplo.com"]
+let clave = host::settings()["clave"].as_str().unwrap_or("").to_string();
+let r = host::call("http.get", &json!({
+    "url": format!("https://api.ejemplo.com/v1/datos?q={}", encode("São Paulo")),
+    "headers": {"Authorization": format!("Bearer {clave}")}, "max_age_s": 900 }));
+// sin cabeceras: host::http_get(url, 900)
+```
+
+Límites: el sitio debe coincidir exactamente (`api.ejemplo.com` no incluye `ejemplo.com`), sin comodines, puertos, direcciones IP ni nombres de la red local; las redirecciones no se siguen; 1 MB por respuesta; 4 peticiones a la vez y 30 por minuto. No envía cookies.
+
 **`log`** (sin permiso). Acepta un texto; actualmente el anfitrión lo descarta.
 
 Métodos propios de cada gadget (sin permiso, desde la app 0.7; las versiones anteriores devuelven `{"error": ...}`, así que usa valores por defecto):
@@ -164,6 +207,9 @@ Métodos propios de cada gadget (sin permiso, desde la app 0.7; las versiones an
 | `logitech` | Leer tus dispositivos Logitech desde G HUB | `logitech.get` |
 | `notify` | Mostrarte notificaciones de Windows | `notify.show` |
 | `media` | Ver lo que se reproduce (música y vídeo) y pausarlo o cambiar de pista | `media.get`, `media.control` |
+
+| `http:<sitio>` | Conectarse a `<sitio>` | `http.get` a ese sitio; uno por cada sitio, p. ej. `"http:api.open-meteo.com"` |
+| `link` | Abrir páginas web en tu navegador cuando haces clic | Nodos con `"action": "open:https://..."` |
 
 `time.*` y `log` no requieren permiso. Llamar a un método sin su permiso devuelve un error.
 
@@ -190,7 +236,15 @@ Propiedades comunes: `w` (ancho fijo), `flex` (peso dentro de `row`), `margin_to
 
 Desde la app 0.7, los nodos con `action` de un gadget son clicables (cursor de mano y resaltado); el resto del gadget sigue sirviendo para arrastrarlo. El gadget recibe cada clic con `ui.action` (`host::action()` en el SDK); `ui::button(icono, texto, acción)` crea un botón.
 
+Con el permiso `link` (app 0.12+), un nodo con `"action": "open:https://..."` abre esa página en el navegador; en Rust, `ui::link(nodo, url)`. Solo ocurre con un clic del usuario, y el gadget no recibe ese clic.
+
+Desde la app 0.12 los emojis de los nodos `text` se dibujan en color.
+
 Colores: `fg`, `dim`, `faint`, `accent` (color de acento de Windows), `good`, `warn`, `bad`, `track`, o `#RRGGBB` / `#RRGGBBAA`.
+
+### Ejemplo completo
+
+[`gadgets/weather`](../gadgets/weather/src/lib.rs) (Clima) usa solo estas piezas: dos sitios declarados, opciones de texto y elección, y un enlace.
 
 ## Publicar en la galería
 
@@ -222,9 +276,10 @@ El hash es el de `Get-FileHash registry/gadgets/hola-0.1.0.wasm -Algorithm SHA25
 
 ## Seguridad
 
-- **Sandbox**: los gadgets solo acceden al exterior mediante `host.call`; no tienen archivos, red ni procesos propios.
+- **Sandbox**: los gadgets solo acceden al exterior mediante `host.call`; no tienen archivos ni procesos propios, y solo se conectan a los sitios que declaran.
 - **Límites**: combustible por llamada (200 M) y memoria máxima (64 MiB); UI limitada a 1 MiB.
-- **Permisos**: se declaran en el manifiesto y el anfitrión muestra autor y permisos para confirmar antes de instalar. Un método sin permiso declarado devuelve error.
+- **Permisos**: se declaran en el manifiesto y el anfitrión muestra autor y permisos para confirmar antes de instalar. Un método sin permiso declarado devuelve error. Cada sitio de internet es un permiso aparte y se muestra por su nombre.
+- **Claves**: las opciones `secret` se guardan cifradas con la protección de datos de Windows (DPAPI). El gadget las recibe en claro y puede enviarlas a los sitios que declara.
 - **Validación**: el manifiesto se valida (id restringido, permisos conocidos, límites de intervalo y ancho) antes de usar el paquete.
 - **Descargas**: solo `https://`, con verificación de SHA-256 e id frente al índice.
 - Instala únicamente gadgets de fuentes en las que confíes.

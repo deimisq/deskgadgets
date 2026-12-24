@@ -6,15 +6,17 @@
 //! export: update()  — called every `interval_ms`, and right away after a click or a settings change.
 //! Per-gadget methods of `call` (no permission needed): `ui.action` (next click, or null),
 //! `settings.get` (the values of the manifest's `settings`), `storage.get` / `storage.set` (one JSON value, kept on disk).
+//! `http.get` (permission `http:<host>`) reads a web address, see `http.rs`.
 //! `notify.show` (permission `notify`) shows a Windows notification signed with the gadget's name.
 use crate::caps::Caps;
+use crate::http::Http;
 use crate::package::{self, Manifest};
 use serde_json::{json, Value};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wasmi::{Caller, Config, Engine, Extern, Linker, Module, Store, StoreLimits, StoreLimitsBuilder, TypedFunc};
@@ -35,6 +37,8 @@ pub enum Cmd {
     /// A click on an element with `action` in that gadget's window.
     Action(String, String),
     Settings(String, Value),
+    /// That gadget has new data waiting: update it now.
+    Wake(String),
 }
 
 pub struct Output {
@@ -55,6 +59,9 @@ struct Data {
     storage: PathBuf,
     name: String,
     last_notify: Option<Instant>,
+    id: String,
+    http: Http,
+    tx: Sender<Cmd>,
 }
 
 struct Gadget {
@@ -67,7 +74,7 @@ struct Gadget {
 }
 
 /// `data_dir`: where each gadget's `storage.set` value is kept, as `<id>.json`.
-pub fn run(rx: Receiver<Cmd>, outbox: Outbox, data_dir: PathBuf, notify: impl Fn()) {
+pub fn run(tx: Sender<Cmd>, rx: Receiver<Cmd>, outbox: Outbox, data_dir: PathBuf, notify: impl Fn()) {
     // media.* uses WinRT, which needs COM on this thread
     let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
     let mut cfg = Config::default();
@@ -87,7 +94,7 @@ pub fn run(rx: Receiver<Cmd>, outbox: Outbox, data_dir: PathBuf, notify: impl Fn
             Ok(Cmd::Load(paths)) => {
                 gadgets.clear();
                 for (p, settings) in paths {
-                    match load(&engine, &p, caps.clone(), settings, &data_dir) {
+                    match load(&engine, &p, caps.clone(), settings, &data_dir, &tx) {
                         Ok(g) => gadgets.push(g),
                         Err((id, e)) => outbox.lock().unwrap().push(Output { id, ui: error_ui(&e) }),
                     }
@@ -105,6 +112,9 @@ pub fn run(rx: Receiver<Cmd>, outbox: Outbox, data_dir: PathBuf, notify: impl Fn
             },
             Ok(Cmd::Settings(id, v)) => if let Some(g) = gadgets.iter_mut().find(|g| g.id == id) {
                 g.store.data_mut().settings = v;
+                g.due = Instant::now();
+            },
+            Ok(Cmd::Wake(id)) => if let Some(g) = gadgets.iter_mut().find(|g| g.id == id) {
                 g.due = Instant::now();
             },
             Err(RecvTimeoutError::Disconnected) => return,
@@ -146,7 +156,7 @@ pub fn error_ui(msg: &str) -> Value {
         {"t":"text","v":msg,"color":"dim","size":12,"wrap":true}]})
 }
 
-fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>, settings: Value, data_dir: &Path) -> Result<Gadget, (String, String)> {
+fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>, settings: Value, data_dir: &Path, tx: &Sender<Cmd>) -> Result<Gadget, (String, String)> {
     let fallback_id = path.file_stem().unwrap_or_default().to_string_lossy().to_string();
     let bytes = std::fs::read(path).map_err(|e| (fallback_id.clone(), e.to_string()))?;
     let m: Manifest = package::manifest(&bytes).map_err(|e| (fallback_id.clone(), e))?;
@@ -165,6 +175,9 @@ fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>, settings: Valu
         storage: data_dir.join(format!("{id}.json")), // id is validated: [a-z0-9_-]
         name: m.name.clone(),
         last_notify: None,
+        id: id.clone(),
+        http: Http::default(),
+        tx: tx.clone(),
     };
     let mut store = Store::new(engine, data);
     store.limiter(|d| &mut d.limits);
@@ -181,6 +194,10 @@ fn load(engine: &Engine, path: &PathBuf, caps: Rc<RefCell<Caps>>, settings: Valu
             "storage.get" => std::fs::read(&d.storage).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or(Value::Null),
             "storage.set" => storage_set(&d.storage, &args["value"]),
             "notify.show" => notify(d, &args),
+            "http.get" => {
+                let (tx, id) = (d.tx.clone(), d.id.clone());
+                d.http.get(&args, &d.perms, move || { let _ = tx.send(Cmd::Wake(id)); })
+            }
             _ => d.caps.borrow_mut().call(&method, &args, &d.perms),
         };
         d.pending = result.to_string().into_bytes();

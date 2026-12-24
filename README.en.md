@@ -38,6 +38,9 @@
     <td align="center" width="50%"><img src="docs/assets/logitech.png" alt="Logitech" width="280"><br><b>Logitech</b><br>Battery and time left, with a low-battery warning</td>
     <td align="center" width="50%"><img src="docs/assets/reproductor.png" alt="Media player" width="280"><br><b>Media player</b><br>Controls what plays in Spotify, the browser or any other app</td>
   </tr>
+  <tr>
+    <td align="center" colspan="2"><img src="docs/assets/clima.png" alt="Weather" width="280"><br><b>Weather</b><br>Current weather and the next days for your city. Install it from the gallery</td>
+  </tr>
 </table>
 
 The app's interface is in Spanish for now.
@@ -45,7 +48,7 @@ The app's interface is in Spanish for now.
 ## Why DeskGadgets
 
 - **Truly light.** A native Rust app that draws with Direct2D, with no embedded browser.
-- **Sandboxed gadgets.** Each one is a single WebAssembly file with CPU and memory limits, and asks for permission when installed.
+- **Sandboxed gadgets.** Each one is a single WebAssembly file with CPU and memory limits, and asks for permission when installed. If it uses the internet, you see which sites it connects to.
 - **Built-in gallery.** Install and update gadgets in one click, verified with SHA-256.
 - **Easy to place.** Snapping, multiple monitors, resizing and position lock.
 - **Stays out of your games.** Hides on the monitor where a game or video is full screen. **Ctrl+Alt+G** hides or shows everything.

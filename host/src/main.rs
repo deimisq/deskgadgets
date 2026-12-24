@@ -1,8 +1,10 @@
 #![windows_subsystem = "windows"]
 mod caps;
 mod engine;
+mod http;
 mod manager;
 mod package;
+mod prompt;
 mod render;
 mod toast;
 mod update;
@@ -295,7 +297,8 @@ fn main() {
         let (tx, rx) = channel();
         let outbox: engine::Outbox = Arc::new(Mutex::new(Vec::new()));
         let ob = outbox.clone();
-        std::thread::spawn(move || engine::run(rx, ob, storage_dir(), || post_main(WM_ENGINE)));
+        let tx2 = tx.clone();
+        std::thread::spawn(move || engine::run(tx2, rx, ob, storage_dir(), || post_main(WM_ENGINE)));
 
         let r = render::Renderer::new().expect("Direct2D");
         let a = App {
@@ -368,7 +371,11 @@ fn settings_of(a: &App, m: &package::Manifest) -> Value {
 fn set_setting(a: &mut App, id: &str, key: &str, v: Value) {
     let Some(m) = a.installed.iter().find(|i| i.manifest.id == id).map(|i| i.manifest.clone()) else { return };
     let Some(st) = m.settings.iter().find(|s| s.key == key) else { return };
-    let v = st.value(Some(&v)); // only valid values are kept
+    let mut v = st.value(Some(&v)); // only valid values are kept
+    if st.kind == "secret" {
+        // never written in clear: if Windows cannot encrypt it, it is not saved
+        v = v.as_str().filter(|s| !s.is_empty()).and_then(package::protect).unwrap_or_default().into();
+    }
     a.cfg.g(id).settings.insert(key.into(), v);
     a.cfg.save();
     let _ = a.tx.send(engine::Cmd::Settings(id.into(), settings_of(a, &m)));
@@ -968,7 +975,7 @@ fn install_flow(wasm: &[u8]) {
         Err(e) => return msg(&format!("No se puede instalar: {e}")),
     };
     let perms: Vec<String> = m.permissions.iter()
-        .map(|p| format!("  •  {}", caps::PERMISSIONS.iter().find(|(k, _)| k == p).map(|(_, d)| *d).unwrap_or(p)))
+        .map(|p| format!("  •  {}", caps::describe(p).unwrap_or(p.clone())))
         .collect();
     let perms = if perms.is_empty() { "  •  Ninguno".to_string() } else { perms.join("\n") };
     let author = if m.author.is_empty() { "autor desconocido".into() } else { m.author.clone() };
@@ -1260,6 +1267,17 @@ fn gadget_hit(h: HWND, x: i32, y: i32) -> Option<String> {
     app(|a| a.wins.iter().find(|w| w.hwnd == h).and_then(|w| w.surf.hit(x, y))).flatten()
 }
 
+/// A click on a node with `"action":"open:https://..."`. Only a real click gets here: a gadget cannot open pages by itself.
+fn open_link(h: HWND, url: &str) {
+    let allowed = app(|a| {
+        let id = a.wins.iter().find(|w| w.hwnd == h).map(|w| &w.id);
+        a.installed.iter().any(|i| Some(&i.manifest.id) == id && i.manifest.permissions.iter().any(|p| p == "link"))
+    });
+    if allowed == Some(true) && http::split_url(url).is_some() {
+        unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(url), None, None, SW_SHOWNORMAL) };
+    }
+}
+
 fn gadget_hover(h: HWND, hover: Option<String>) {
     app(|a| if let Some(i) = a.wins.iter().position(|w| w.hwnd == h) {
         if a.wins[i].surf.hover != hover {
@@ -1314,6 +1332,10 @@ unsafe extern "system" fn gadget_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) -
             WM_LBUTTONUP => {
                 let (x, y) = lo_hi(lp);
                 if let Some(action) = gadget_hit(h, x, y) {
+                    if let Some(url) = action.strip_prefix("open:") {
+                        open_link(h, url);
+                        return LRESULT(0);
+                    }
                     app(|a| if let Some(w) = a.wins.iter().find(|w| w.hwnd == h) {
                         let _ = a.tx.send(engine::Cmd::Action(w.id.clone(), action));
                     });

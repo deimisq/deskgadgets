@@ -1,1 +1,14 @@
 1 ICON "assets/icon.ico"
+1 24 "assets/app.manifest"
+
+// text prompt for a gadget's option (host/src/prompt.rs)
+200 DIALOGEX 0, 0, 260, 88
+STYLE 0x80C808C0
+CAPTION "DeskGadgets"
+FONT 9, "Segoe UI", 400, 0, 1
+BEGIN
+    LTEXT "", 100, 12, 10, 236, 20
+    EDITTEXT 101, 12, 34, 236, 14, 0x00810080
+    DEFPUSHBUTTON "Guardar", 1, 142, 62, 50, 16
+    PUSHBUTTON "Cancelar", 2, 198, 62, 50, 16
+END

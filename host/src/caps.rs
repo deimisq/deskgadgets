@@ -25,12 +25,22 @@ use windows::Win32::System::Performance::{
 };
 
 /// Permissions a manifest may request, with the text shown to the user before installing.
-pub const PERMISSIONS: &[(&str, &str)] = &[
+const PERMISSIONS: &[(&str, &str)] = &[
     ("system", "Leer uso de CPU, GPU, memoria, discos, red y batería"),
     ("logitech", "Leer tus dispositivos Logitech desde G HUB"),
     ("media", "Ver lo que se reproduce (música y vídeo) y pausarlo o cambiar de pista"),
     ("notify", "Mostrarte notificaciones de Windows"),
+    ("link", "Abrir páginas web en tu navegador cuando haces clic"),
 ];
+
+/// What a permission lets the gadget do, or None if this app does not know it.
+/// `http:<host>` is one permission per site.
+pub fn describe(perm: &str) -> Option<String> {
+    match perm.strip_prefix("http:") {
+        Some(host) => crate::http::valid_host(host).then(|| format!("Conectarse a {host}")),
+        None => PERMISSIONS.iter().find(|(k, _)| *k == perm).map(|(_, d)| d.to_string()),
+    }
+}
 
 #[derive(Default)]
 pub struct Caps {
