@@ -1,5 +1,5 @@
 //! Draws a gadget's UI tree (JSON) with Direct2D/DirectWrite into a per-pixel-alpha layered window.
-//! Nodes: col, row, box, scroll, text, icon, bar, ring, spark, divider, button, toggle (see README.md).
+//! Nodes: col, row, box, scroll, text, icon, bar, ring, spark, divider, button, toggle (see docs/crear-gadgets.md).
 //! Any node with an `action` string becomes clickable; the window reports it through `Surface::hit`.
 use serde_json::Value;
 use std::collections::HashMap;

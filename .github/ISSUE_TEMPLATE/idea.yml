@@ -1,0 +1,10 @@
+name: 💡 Idea o gadget nuevo / Feature request
+description: Propón una mejora o un gadget
+labels: [enhancement]
+body:
+  - type: textarea
+    id: idea
+    attributes:
+      label: ¿Qué te gustaría y para qué lo usarías?
+    validations:
+      required: true
