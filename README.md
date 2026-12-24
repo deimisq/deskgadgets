@@ -33,7 +33,7 @@
 <table>
   <tr>
     <td align="center" width="50%"><img src="docs/assets/reloj.png" alt="Reloj" width="280"><br><b>Reloj</b><br>Hora, semana, progreso del día y del año, y cronómetro</td>
-    <td align="center" width="50%"><img src="docs/assets/sistema.png" alt="Sistema" width="280"><br><b>Sistema</b><br>CPU, GPU, RAM, discos, red y tiempo encendido</td>
+    <td align="center" width="50%"><img src="docs/assets/sistema.png" alt="Sistema" width="280"><br><b>Sistema</b><br>CPU, GPU, RAM, batería del portátil, discos, red y tiempo encendido</td>
   </tr>
   <tr>
     <td align="center" width="50%"><img src="docs/assets/logitech.png" alt="Logitech" width="280"><br><b>Logitech</b><br>Batería y autonomía, con aviso de batería baja</td>

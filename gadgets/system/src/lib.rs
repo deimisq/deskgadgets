@@ -2,10 +2,11 @@ use gadget_sdk::{host, json, ui::*, Value};
 use std::collections::VecDeque;
 use std::sync::Mutex;
 
-gadget_sdk::gadget!(r#"{"id":"system","name":"Sistema","version":"0.4.0","author":"DeskGadgets",
-  "description":"CPU, GPU, memoria, discos, red y tiempo encendido, con las secciones que elijas","icon":"\uE950","interval_ms":2000,"width":280,
+gadget_sdk::gadget!(r#"{"id":"system","name":"Sistema","version":"0.5.0","author":"DeskGadgets",
+  "description":"CPU, GPU, memoria, batería, discos, red y tiempo encendido, con las secciones que elijas","icon":"\uE950","interval_ms":2000,"width":280,
   "permissions":["system"],
   "settings":[
+    {"key":"bateria","label":"Mostrar la batería, si el equipo tiene","type":"bool","default":true},
     {"key":"gpu","label":"Mostrar la GPU","type":"bool","default":true},
     {"key":"discos","label":"Mostrar los discos","type":"bool","default":true},
     {"key":"red","label":"Mostrar la red","type":"bool","default":true},
@@ -44,6 +45,11 @@ fn update() -> Value {
             ]),
         ]),
     ];
+    // null on PCs without a battery, missing on apps before 0.11
+    if s["battery"].is_object() && show("bateria") {
+        items.push(divider());
+        items.push(battery_view(&s["battery"]));
+    }
     // older hosts send no "gpu": the section is simply left out
     if let Some(g) = s["gpu"].as_object().filter(|_| show("gpu")) {
         items.push(divider());
@@ -102,6 +108,27 @@ fn update() -> Value {
     col(10.0, items)
 }
 
+fn battery_view(b: &Value) -> Value {
+    let v = b["percent"].as_f64().unwrap_or(0.0) / 100.0;
+    let charging = b["charging"] == true;
+    col(5.0, vec![
+        row(6.0, vec![
+            icon(if charging { "\u{E83E}" } else { "\u{E83F}" }, 13.0, "dim"),
+            styled("Batería", 13.0, 600, "fg"),
+            with(styled(&battery_status(b), 12.0, 400, "dim"), "flex", 1),
+            styled(&pct(v), 13.0, 600, "fg"),
+        ]),
+        bar(v, if charging { "accent" } else { level_color(v, true) }),
+    ])
+}
+fn battery_status(b: &Value) -> String {
+    match b["seconds_left"].as_u64() {
+        _ if b["charging"] == true => "Cargando".into(),
+        _ if b["plugged"] == true => "Conectada a la corriente".into(),
+        Some(s) => format!("Quedan {}", uptime(s)),
+        None => "En uso".into(),
+    }
+}
 fn header(glyph: &str, title: &str) -> Value {
     row(6.0, vec![icon(glyph, 13.0, "accent"), styled(title, 12.0, 600, "dim")])
 }
@@ -125,5 +152,10 @@ mod tests {
         assert_eq!(super::gb(512.0 * 1_073_741_824.0), "512 GB");
         assert_eq!(super::rate(2.5 * 1_048_576.0), "2.5 MB/s");
         assert_eq!(super::uptime(90061), "1 d 1 h");
+        let st = |charging: bool, plugged: bool, left: Option<u64>| super::battery_status(&super::json!({"percent": 50, "charging": charging, "plugged": plugged, "seconds_left": left}));
+        assert_eq!(st(false, false, Some(12000)), "Quedan 3 h 20 min");
+        assert_eq!(st(false, false, None), "En uso");
+        assert_eq!(st(true, true, None), "Cargando");
+        assert_eq!(st(false, true, None), "Conectada a la corriente");
     }
 }

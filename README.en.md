@@ -32,7 +32,7 @@
 <table>
   <tr>
     <td align="center" width="50%"><img src="docs/assets/reloj.png" alt="Clock" width="280"><br><b>Clock</b><br>Time, week, day and year progress, and a stopwatch</td>
-    <td align="center" width="50%"><img src="docs/assets/sistema.png" alt="System" width="280"><br><b>System</b><br>CPU, GPU, RAM, disks, network and uptime</td>
+    <td align="center" width="50%"><img src="docs/assets/sistema.png" alt="System" width="280"><br><b>System</b><br>CPU, GPU, RAM, laptop battery, disks, network and uptime</td>
   </tr>
   <tr>
     <td align="center" width="50%"><img src="docs/assets/logitech.png" alt="Logitech" width="280"><br><b>Logitech</b><br>Battery and time left, with a low-battery warning</td>

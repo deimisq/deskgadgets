@@ -16,6 +16,7 @@ use windows::Win32::NetworkManagement::IpHelper::{FreeMibTable, GetIfTable2, MIB
 use windows::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows::Win32::Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives};
 use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount64, GlobalMemoryStatusEx, MEMORYSTATUSEX};
+use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows::Win32::System::Threading::GetSystemTimes;
 use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE};
 use windows::Win32::System::Performance::{
@@ -25,7 +26,7 @@ use windows::Win32::System::Performance::{
 
 /// Permissions a manifest may request, with the text shown to the user before installing.
 pub const PERMISSIONS: &[(&str, &str)] = &[
-    ("system", "Leer uso de CPU, GPU, memoria, discos y red"),
+    ("system", "Leer uso de CPU, GPU, memoria, discos, red y batería"),
     ("logitech", "Leer tus dispositivos Logitech desde G HUB"),
     ("media", "Ver lo que se reproduce (música y vídeo) y pausarlo o cambiar de pista"),
     ("notify", "Mostrarte notificaciones de Windows"),
@@ -183,6 +184,28 @@ fn time_now() -> Value {
     }
 }
 
+/// The PC's own battery (a laptop's, or a UPS Windows knows about); null when there is none.
+fn battery() -> Value {
+    let mut p = SYSTEM_POWER_STATUS::default();
+    match unsafe { GetSystemPowerStatus(&mut p) } {
+        Ok(()) => battery_json(&p),
+        Err(_) => Value::Null,
+    }
+}
+
+fn battery_json(p: &SYSTEM_POWER_STATUS) -> Value {
+    // flag: 128 = no battery, 255 = unknown, bit 8 = charging; percent 255 and time u32::MAX = unknown
+    if p.BatteryFlag & 128 != 0 || p.BatteryLifePercent > 100 {
+        return Value::Null;
+    }
+    json!({
+        "percent": p.BatteryLifePercent,
+        "charging": p.BatteryFlag & 8 != 0,
+        "plugged": p.ACLineStatus == 1,
+        "seconds_left": (p.BatteryLifeTime != u32::MAX).then_some(p.BatteryLifeTime),
+    })
+}
+
 #[derive(Default)]
 struct Sampler {
     idle: u64,
@@ -202,6 +225,7 @@ impl Sampler {
             "net_down": down, "net_up": up,
             "uptime_s": unsafe { GetTickCount64() } / 1000,
             "gpu": self.gpu.get_or_insert_with(Gpu::open).as_mut().map(Gpu::sample),
+            "battery": battery(),
         })
     }
 
@@ -368,6 +392,16 @@ fn counter_items(c: PDH_HCOUNTER) -> Vec<(String, f64)> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn reads_battery_state() {
+        use super::*;
+        let p = |ac, flag, pct, time| battery_json(&SYSTEM_POWER_STATUS { ACLineStatus: ac, BatteryFlag: flag, BatteryLifePercent: pct, BatteryLifeTime: time, ..Default::default() });
+        assert_eq!(p(1, 128, 255, u32::MAX), Value::Null); // desktop
+        assert_eq!(p(1, 255, 255, u32::MAX), Value::Null); // unknown
+        assert_eq!(p(0, 1, 80, 7200), json!({"percent": 80, "charging": false, "plugged": false, "seconds_left": 7200}));
+        assert_eq!(p(1, 9, 90, u32::MAX), json!({"percent": 90, "charging": true, "plugged": true, "seconds_left": null}));
+    }
+
     #[test]
     fn names_media_apps() {
         assert_eq!(super::app_name("Spotify.exe"), "Spotify");

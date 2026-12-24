@@ -127,10 +127,11 @@ Los errores devuelven `{"error": "..."}`.
 {"cpu":12.5,"ram_used":8589934592,"ram_total":34359738368,
  "disks":[{"name":"C:","free":123456789,"total":512110190592}],
  "net_down":10240.0,"net_up":2048.0,"uptime_s":90061,
- "gpu":{"name":"NVIDIA GeForce RTX 3060","load":34.0,"vram_used":4294967296,"vram_total":12884901888}}
+ "gpu":{"name":"NVIDIA GeForce RTX 3060","load":34.0,"vram_used":4294967296,"vram_total":12884901888},
+ "battery":{"percent":80,"charging":false,"plugged":false,"seconds_left":12000}}
 ```
 
-`cpu` en 0–100; memoria y discos en bytes (solo discos fijos); `net_down`/`net_up` en bytes por segundo (solo adaptadores físicos); la primera muestra de red/CPU/GPU puede dar 0. `gpu` es la tarjeta con más memoria dedicada: `load` en 0–100 (como el Administrador de tareas: el tipo de motor más ocupado), VRAM dedicada en bytes; `null` si no hay GPU física (desde la v0.5.0; antes no existe).
+`cpu` en 0–100; memoria y discos en bytes (solo discos fijos); `net_down`/`net_up` en bytes por segundo (solo adaptadores físicos); la primera muestra de red/CPU/GPU puede dar 0. `gpu` es la tarjeta con más memoria dedicada: `load` en 0–100 (como el Administrador de tareas: el tipo de motor más ocupado), VRAM dedicada en bytes; `null` si no hay GPU física (desde la v0.5.0; antes no existe). `battery` es la batería del propio equipo (portátil o SAI): `percent` en 0–100, `seconds_left` es `null` si Windows no lo sabe; `null` si no tiene batería (desde la v0.11.0; antes no existe).
 
 **`logitech.get`** (permiso `logitech`). Argumento `{"path": "/..."}` (debe empezar por `/`, menos de 200 caracteres). Hace un GET de solo lectura al agente local de G HUB y devuelve su `payload`; `null` si la ruta no existe para ese dispositivo; `{"error":"G HUB no disponible"}` si no se puede conectar. Rutas usadas por el gadget incluido: `/devices/list` y `/battery/<id>/state`.
 
@@ -159,7 +160,7 @@ Métodos propios de cada gadget (sin permiso, desde la app 0.7; las versiones an
 
 | Permiso | Se muestra al instalar | Habilita |
 |---------|------------------------|----------|
-| `system` | Leer uso de CPU, GPU, memoria, discos y red | `system.stats` |
+| `system` | Leer uso de CPU, GPU, memoria, discos, red y batería | `system.stats` |
 | `logitech` | Leer tus dispositivos Logitech desde G HUB | `logitech.get` |
 | `notify` | Mostrarte notificaciones de Windows | `notify.show` |
 | `media` | Ver lo que se reproduce (música y vídeo) y pausarlo o cambiar de pista | `media.get`, `media.control` |
