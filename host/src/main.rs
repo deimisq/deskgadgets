@@ -68,6 +68,7 @@ const CMD_UPDATE_CHECK: u32 = 26;
 const CMD_UPDATE_INSTALL: u32 = 27;
 const CMD_UPDATE_AUTO: u32 = 28;
 const CMD_FULLSCREEN: u32 = 29;
+const CMD_GUIDE: u32 = 30;
 const TIMER_UPDATE: usize = 1;
 const TIMER_FIRST_CHECK: usize = 2;
 const TIMER_FULLSCREEN: usize = 3;
@@ -936,6 +937,7 @@ fn command(cmd: u32, target: Option<HWND>) {
         CMD_AUTOSTART => set_autostart(!autostart()),
         CMD_EXIT => unsafe { PostQuitMessage(0) },
         CMD_OPEN_MANAGER => { app(manager::open); }
+        CMD_GUIDE => unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(format!("{}/blob/main/docs/crear-gadgets.md", manager::repo_url())), None, None, SW_SHOWNORMAL); },
         CMD_ABOUT => unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(manager::repo_url()), None, None, SW_SHOWNORMAL); },
         CMD_RESET => if let Some(h) = target {
             app(|a| {

@@ -301,10 +301,15 @@ fn gallery_list(a: &App) -> Value {
             if entries.is_empty() {
                 v.push(text("La galería está vacía.", 13.0, 400, "dim"));
             }
+            v.push(guide());
             v.push(footer());
             col(10.0, v)
         }
     }
+}
+
+fn guide() -> Value {
+    setting("Crea tu propio gadget", "Guía paso a paso con un ejemplo en Rust, los permisos, los componentes y cómo publicarlo.", button("Ver la guía", "ghost", &format!("c:{CMD_GUIDE}")))
 }
 
 fn setting(title: &str, desc: &str, control: Value) -> Value {
@@ -331,9 +336,10 @@ fn settings(a: &App) -> Value {
         setting("Ocultar gadgets", "Esconde todos los gadgets sin cerrarlos; dejan de actualizarse mientras tanto. Atajo: Ctrl+Alt+G, desde cualquier app.", toggle(a.hidden, &format!("c:{CMD_SHOW_ALL}"))),
         setting("Ocultar durante juegos y pantalla completa", "Cuando un juego o un vídeo ocupa toda la pantalla, se ocultan los gadgets de ese monitor; los de los demás monitores siguen visibles. Vuelven al salir.", toggle(a.cfg.hide_fullscreen, &format!("c:{CMD_FULLSCREEN}"))),
         setting("Instalar desde archivo", "Instala un gadget .wasm de tu equipo. Se te mostrarán sus permisos antes.", button("Elegir archivo…", "ghost", &format!("c:{CMD_INSTALL_FILE}"))),
+        guide(),
         setting("Carpeta de gadgets", &gadgets_dir().display().to_string(), button("Abrir", "ghost", &format!("c:{CMD_OPEN_FOLDER}"))),
         setting("Actualizar ahora", "Pide datos nuevos a todos los gadgets.", button("Actualizar", "ghost", &format!("c:{CMD_REFRESH}"))),
-        setting(&format!("DeskGadgets v{}", env!("CARGO_PKG_VERSION")), "Código abierto (MIT). Crea tus propios gadgets con el SDK.", button("GitHub", "ghost", &format!("c:{CMD_ABOUT}"))),
+        setting(&format!("DeskGadgets v{}", env!("CARGO_PKG_VERSION")), "Código abierto (MIT).", button("GitHub", "ghost", &format!("c:{CMD_ABOUT}"))),
         row(8.0, vec![spacer(), button("Salir de DeskGadgets", "danger", &format!("c:{CMD_EXIT}"))]),
     ])
 }

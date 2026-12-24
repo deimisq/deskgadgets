@@ -16,9 +16,11 @@
   <img alt="Windows 10 / 11" src="https://img.shields.io/badge/Windows-10%20%7C%2011-0078D4?style=for-the-badge">
 
   <p>
-    <a href="https://github.com/deimisq/deskgadgets/releases/latest"><b>Descargar</b></a> ·
+    <a href="https://github.com/deimisq/deskgadgets/releases/latest"><img alt="Descargar" src="https://img.shields.io/badge/Descargar-0078D4?style=for-the-badge" height="36"></a>
+    <a href="docs/crear-gadgets.md"><img alt="Crea tu gadget" src="https://img.shields.io/badge/Crea_tu_gadget-2ea043?style=for-the-badge" height="36"></a>
+  </p>
+  <p>
     <a href="docs/uso.md">Guía de uso</a> ·
-    <a href="docs/crear-gadgets.md">Crear un gadget</a> ·
     <a href="https://github.com/deimisq/deskgadgets/issues/new/choose">Reportar un error</a> ·
     <a href="README.en.md">English</a>
   </p>

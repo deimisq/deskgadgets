@@ -43,7 +43,7 @@ Ventana de gestión de la propia aplicación. Se cierra con **Esc** o con la **X
 
 - **Instalados**: una tarjeta por gadget con su nombre, versión, autor, descripción y los **permisos** que solicita. Cada tarjeta ofrece el interruptor de activar/desactivar, el interruptor **Siempre encima**, el interruptor **Bloqueado**, los botones de **monitor** (uno por pantalla, si hay más de una), **Restablecer** y el botón de **desinstalar** (papelera).
 - **Galería**: arriba, la versión de DeskGadgets con **Buscar ahora** / **Instalar**; debajo, el índice en línea para **instalar** o **actualizar** gadgets con un clic (con la confirmación de permisos habitual).
-- **Ajustes**: sección *Actualizaciones* (versión, **Buscar ahora** / **Instalar**, búsqueda automática), sección *Colocación* (**Bloquear todos los gadgets**, **Acoplar automáticamente**, **Espaciado**, **Organizar**) y sección *General*: **Iniciar con Windows**, **Ocultar gadgets** (también con **Ctrl+Alt+G**), **Ocultar durante juegos y pantalla completa**, **Instalar desde archivo**, **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
+- **Ajustes**: sección *Actualizaciones* (versión, **Buscar ahora** / **Instalar**, búsqueda automática), sección *Colocación* (**Bloquear todos los gadgets**, **Acoplar automáticamente**, **Espaciado**, **Organizar**) y sección *General*: **Iniciar con Windows**, **Ocultar gadgets** (también con **Ctrl+Alt+G**), **Ocultar durante juegos y pantalla completa**, **Instalar desde archivo**, **Crea tu propio gadget** (abre la [guía](crear-gadgets.md)), **Abrir carpeta de gadgets**, **Actualizar ahora**, enlace a **GitHub** y **Salir**.
 
 Menú de un gadget (clic derecho sobre él):
 
